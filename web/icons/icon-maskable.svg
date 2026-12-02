@@ -1,31 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="66%" r="70%">
-      <stop offset="0" stop-color="#2a1a14"/>
-      <stop offset="0.55" stop-color="#14100d"/>
-      <stop offset="1" stop-color="#0c0b0a"/>
+    <radialGradient id="bg" cx="50%" cy="56%" r="75%">
+      <stop offset="0" stop-color="#1f1712"/><stop offset=".6" stop-color="#14100d"/><stop offset="1" stop-color="#0c0b0a"/>
     </radialGradient>
-    <linearGradient id="led" x1="0" x2="1">
-      <stop offset="0" stop-color="#ff3dc8"/>
-      <stop offset="0.5" stop-color="#ff6a3d"/>
-      <stop offset="1" stop-color="#f5c26b"/>
+    <linearGradient id="node" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff4fb8"/><stop offset="1" stop-color="#ff8a3d"/>
     </linearGradient>
-    <filter id="glow" x="-60%" y="-300%" width="220%" height="700%">
-      <feGaussianBlur stdDeviation="22"/>
-    </filter>
-    <filter id="soft" x="-30%" y="-150%" width="160%" height="400%">
-      <feGaussianBlur stdDeviation="7"/>
-    </filter>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="20"/></filter>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
-  <!-- light washing the floor and walls of the house -->
-  <ellipse cx="256" cy="330" rx="120" ry="60" fill="url(#led)" filter="url(#glow)" opacity="0.55"/>
-  <rect x="176" y="298" width="160" height="38" rx="19" fill="url(#led)" filter="url(#glow)"/>
   <!-- house -->
-  <path d="M128 252 L256 140 L384 252" fill="none" stroke="#f2efe9" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M164 232 V376 Q164 392 180 392 H332 Q348 392 348 376 V232" fill="none" stroke="#f2efe9" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
-  <!-- the LED bar -->
-  <rect x="196" y="304" width="120" height="26" rx="13" fill="url(#led)" filter="url(#soft)" opacity="0.85"/>
-  <rect x="196" y="304" width="120" height="26" rx="13" fill="url(#led)"/>
-  <rect x="204" y="309" width="104" height="6" rx="3" fill="#fff" opacity="0.45"/>
+  <path d="M112 250 L256 128 L400 250" fill="none" stroke="#f2efe9" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M150 232 V380 Q150 398 168 398 H344 Q362 398 362 380 V232" fill="none" stroke="#f2efe9" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" opacity=".92"/>
+  <!-- hub: soft halo, links, devices -->
+  <circle cx="256" cy="282" r="44" fill="url(#node)" filter="url(#glow)" opacity=".35"/>
+  <path d="M256 282 L208 324 M256 282 L304 324 M256 282 V230" stroke="#f2efe9" stroke-width="10" stroke-linecap="round" opacity=".5"/>
+  <circle cx="256" cy="282" r="26" fill="url(#node)"/>
+  <circle cx="256" cy="228" r="15" fill="#ff6a3d"/>
+  <circle cx="206" cy="326" r="15" fill="#ff3dc8"/>
+  <circle cx="306" cy="326" r="15" fill="#f5c26b"/>
 </svg>

@@ -121,7 +121,9 @@ export function sharePayload(obj = store) {
   return {
     v: 1,
     household: { name: obj.household?.name || 'Live House' },
-    devices: (obj.devices || []).map(d => ({ id: d.id, name: d.name, room: d.room, type: d.type, settings: { ...d.settings } })),
+    // hint = the bar's MAC / advertised name (not secret: it's broadcast over the air). It lets a
+    // flatmate's picker show only this bar. Browser-specific BLE ids never leave the phone.
+    devices: (obj.devices || []).map(d => ({ id: d.id, name: d.name, room: d.room, type: d.type, settings: { ...d.settings }, hint: d.ble?.hint || d.hint || null })),
     scenes: (obj.scenes || []).map(s => ({ id: s.id, name: s.name, deviceType: s.deviceType, mode: s.mode })),
     favourites: (obj.favourites || []).map(f => ({ deviceId: f.deviceId, mode: f.mode, name: f.name })),
   };
@@ -149,8 +151,12 @@ export function mergeImport(data) {
   if (store.household.name === 'Live House' && data.household?.name) store.household.name = data.household.name;
   for (const d of data.devices) {
     const mine = getDevice(d.id);
-    if (mine) { Object.assign(mine, { name: d.name, room: d.room }); continue; }
-    store.devices.push({ id: d.id || newId(), type: d.type, name: d.name, room: d.room || DEFAULT_ROOM, settings: Object.assign({ flip: true, experimental: false, idleDisconnectMin: 0 }, d.settings), ble: null });
+    if (mine) {
+      Object.assign(mine, { name: d.name, room: d.room });
+      if (d.hint && !mine.ble?.hint?.mac) mine.ble = { ...mine.ble, hint: d.hint };
+      continue;
+    }
+    store.devices.push({ id: d.id || newId(), type: d.type, name: d.name, room: d.room || DEFAULT_ROOM, settings: Object.assign({ flip: true, experimental: false, idleDisconnectMin: 0 }, d.settings), ble: d.hint ? { hint: d.hint } : null });
     added.devices++;
   }
   const sceneKeys = new Set(store.scenes.map(s => s.id));

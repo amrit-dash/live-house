@@ -90,13 +90,14 @@ function ensureConnected(record) {
 async function addLedBar() {
   const { Driver } = drivers['zengge-bar'];
   if (!Driver.supported) { toast(NO_BT_TEXT, { kind: 'err', ms: 6000 }); return null; }
-  let ble;
-  try { ble = await Driver.pair(); }
-  catch (err) { if (!isCancel(err)) toast(`Pairing failed: ${err?.message || err}`, { kind: 'err' }); return null; }
-  // Re-use a migrated/imported bar record that has never been paired on this phone.
+  // Re-use a migrated/imported bar record that has never been paired on this phone; its share-link
+  // hint (MAC/name) narrows the picker to exactly that bar.
   let record = store.devices.find(d => d.type === 'zengge-bar' && !d.ble?.deviceId);
-  if (record) { record.ble = { deviceId: ble.deviceId, name: ble.name }; save(); }
-  else record = addDevice(ledBarRecord({ ble: { deviceId: ble.deviceId, name: ble.name } }));
+  let ble;
+  try { ble = await Driver.pair(record?.ble?.hint); }
+  catch (err) { if (!isCancel(err)) toast(`Pairing failed: ${err?.message || err}`, { kind: 'err' }); return null; }
+  if (record) { record.ble = { ...record.ble, deviceId: ble.deviceId, name: ble.name, hint: { ...record.ble?.hint, ...ble.hint } }; save(); }
+  else record = addDevice(ledBarRecord({ ble: { deviceId: ble.deviceId, name: ble.name, hint: ble.hint } }));
   changed();
   await connect(record, { interactive: false });
   return record;

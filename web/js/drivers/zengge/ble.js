@@ -23,18 +23,72 @@ function withTimeout(promise, ms, what) {
   ]).finally(() => clearTimeout(t));
 }
 
-/** Picker filters. macOS sometimes reports this bar's name as the literal string "undefined". */
+/**
+ * Picker filters. macOS sometimes gets an advert without the name and shows "undefined", so we
+ * also match ZENGGE manufacturer data (company 0x5A00-0x5AFF). Its value is
+ *   [sta, bleVersion, MAC×6, productHi, productLo, fw, ledVer, ..., state×11]
+ * so a known bar can be matched by MAC even when its name is missing.
+ */
+const ZENGGE_COMPANIES = Array.from({ length: 16 }, (_, i) => 0x5a00 + i);
 export const REQUEST_OPTIONS = {
-  filters: [{ namePrefix: 'LEDnet' }, { name: 'undefined' }, { services: [SERVICE] }],
+  filters: [
+    { namePrefix: 'LEDnet' }, { name: 'undefined' }, { services: [SERVICE] },
+    ...ZENGGE_COMPANIES.map(c => ({ manufacturerData: [{ companyIdentifier: c }] })),
+  ],
   optionalServices: [SERVICE],
+  optionalManufacturerData: ZENGGE_COMPANIES,
 };
+
+const macBytes = mac => (mac || '').split(':').map(x => parseInt(x, 16)).filter(n => !Number.isNaN(n));
+
+/**
+ * Filters for one specific bar (share links): MAC inside the manufacturer data, or exact name.
+ * hint = { company, mac: 'AA:BB:CC:DD:EE:FF', name }. A name like LEDnetWF0200A33B13CE ends in
+ * the last 3 MAC bytes, so a name alone still narrows the MAC match.
+ */
+export function pickerOptions(hint) {
+  if (!hint || (!hint.mac && !hint.name)) return REQUEST_OPTIONS;
+  const filters = [];
+  let mac = macBytes(hint.mac), mask;
+  if (mac.length === 6) mask = [0, 0, 255, 255, 255, 255, 255, 255];
+  else if (/[0-9A-F]{6}$/i.test(hint.name || '')) {           // last 3 MAC bytes from the name
+    const t = hint.name.slice(-6);
+    mac = [0, 0, 0, ...[0, 2, 4].map(i => parseInt(t.slice(i, i + 2), 16))];
+    mask = [0, 0, 0, 0, 0, 255, 255, 255];
+  }
+  if (mask) {
+    const companies = hint.company ? [hint.company] : ZENGGE_COMPANIES;
+    for (const c of companies) filters.push({ manufacturerData: [{ companyIdentifier: c,
+      dataPrefix: new Uint8Array([0, 0, ...mac]), mask: new Uint8Array(mask) }] });
+  }
+  if (hint.name && hint.name !== 'undefined') filters.push({ name: hint.name });
+  return { filters, optionalServices: [SERVICE], optionalManufacturerData: ZENGGE_COMPANIES };
+}
+
+/** Read identity from an 'advertisementreceived' event: { company, mac, product, name, power }. */
+export function identityFromAdvert(ev) {
+  for (const [company, view] of ev.manufacturerData || []) {
+    if ((company >> 8) !== 0x5a || view.byteLength < 10) continue;
+    const b = i => view.getUint8(i);
+    const mac = [2, 3, 4, 5, 6, 7].map(i => b(i).toString(16).padStart(2, '0').toUpperCase()).join(':');
+    return { company, mac, product: (b(8) << 8) | b(9), name: ev.name || ev.device?.name || null,
+      power: view.byteLength > 14 ? b(14) === 0x23 : null };
+  }
+  return null;
+}
 
 export const bluetoothSupported = () => typeof navigator !== 'undefined' && !!navigator.bluetooth;
 
-/** Show the browser's device picker (needs a user gesture). */
-export async function requestDevice() {
+/** Show the browser's device picker (needs a user gesture). hint narrows it to one bar. */
+export async function requestDevice(hint) {
   if (!bluetoothSupported()) throw new Error('Web Bluetooth is not available in this browser');
-  const device = await navigator.bluetooth.requestDevice(REQUEST_OPTIONS);
+  let device;
+  try { device = await navigator.bluetooth.requestDevice(pickerOptions(hint)); }
+  catch (err) {
+    // A browser without manufacturerData filters (older Bluefy) rejects the options: retry by name.
+    if (err?.name !== 'TypeError') throw err;
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'LEDnet' }, { name: 'undefined' }], optionalServices: [SERVICE] });
+  }
   known.set(device.id, device);
   return device;
 }
@@ -154,7 +208,11 @@ export class ZenggeLink extends EventTarget {
     if (typeof device.watchAdvertisements !== 'function') return;
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
     try {
-      const seen = new Promise(res => device.addEventListener('advertisementreceived', res, { once: true }));
+      const seen = new Promise(res => device.addEventListener('advertisementreceived', ev => {
+        const id = identityFromAdvert(ev);
+        if (id) this.#emit('identity', id);
+        res(ev);
+      }, { once: true }));
       await device.watchAdvertisements(ac ? { signal: ac.signal } : undefined);
       await withTimeout(seen, ADVERT_TIMEOUT, 'advertisement').catch(() => {});
     } catch { /* not supported / not permitted: try connecting anyway */ }

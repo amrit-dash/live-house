@@ -49,10 +49,11 @@ export class ZenggeBar extends EventTarget {
   static label = 'LED bar';
   static capabilities = { power: true, brightness: true, colour: true, effects: true, scenes: true, music: true, pixels: true };
 
-  /** Picker (user gesture). Returns { deviceId, name }. */
-  static async pair() {
-    const d = await requestDevice();
-    return { deviceId: d.id, name: d.name && d.name !== 'undefined' ? d.name : 'LED bar' };
+  /** Picker (user gesture). hint = { mac, name, company } from a share link. Returns { deviceId, name, hint }. */
+  static async pair(hint) {
+    const d = await requestDevice(hint);
+    const real = d.name && d.name !== 'undefined' ? d.name : null;
+    return { deviceId: d.id, name: real || 'LED bar', hint: real ? { name: real } : {} };
   }
   static get supported() { return bluetoothSupported(); }
 
@@ -93,6 +94,14 @@ export class ZenggeBar extends EventTarget {
     this.#feed = createVolumeFeed(audio, { send: v => this.#sendVolume(v) });
 
     this.#link.addEventListener('log', e => this.#log(e.detail.level, e.detail.text));
+    // Identity from the bar's advert (MAC, company id): stored so share links can find this exact bar.
+    this.#link.addEventListener('identity', e => {
+      const { company, mac, name } = e.detail, h = this.record.ble.hint ||= {};
+      if (h.mac === mac && h.company === company) return;
+      Object.assign(h, { company, mac }, name && name !== 'undefined' ? { name } : {});
+      this.#log('info', `bar identity ${mac}`);
+      this.dispatchEvent(new CustomEvent('state', { detail: this.state }));
+    });
     this.#link.addEventListener('status', e => this.#onLinkStatus(e.detail));
     this.#link.addEventListener('state', e => this.#onBarState(e.detail));
     this.#link.addEventListener('config', e => {
@@ -117,7 +126,7 @@ export class ZenggeBar extends EventTarget {
     if (!bluetoothSupported()) { this.#log('err', 'Web Bluetooth not available'); return false; }
     let device = await findDevice(this.record.ble.deviceId);
     if (!device && interactive) {
-      device = await requestDevice();
+      device = await requestDevice(this.record.ble.hint);
       if (this.record.ble.deviceId !== device.id) {
         this.record.ble.deviceId = device.id;
         this.#log('info', `paired ${device.name || device.id}`);

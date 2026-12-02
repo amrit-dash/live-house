@@ -179,3 +179,12 @@ Remove: dual preview/live canvases, sweep toggle, LEDs-in-preview slider, separa
 **Sharing**: Settings → "Share with flatmates": shows link (+ copy) containing base64url JSON of household (device names/rooms, saved scenes, favourites — never BLE ids) in `#import=...`. Opening it shows an import sheet. Help text: each flatmate pairs the bar once on their own phone; iPhone needs Bluefy; only one phone connected at a time — app disconnects after 2 min idle when another person may want it (setting). Hosting: GitHub Pages (HTTPS required for Web Bluetooth).
 
 Router: hash based. Mobile (<900px): single column, bottom bar (Home, Scenes favourite, Settings). Desktop: left sidebar with rooms/devices + content.
+
+## Roadmap: more device types (2026-12-03)
+
+Every driver declares a `transport`:
+- `ble` — the browser talks to the device directly (Web Bluetooth). LED bar today; Godrej aer smart air freshener next (protocol to reverse-engineer).
+- `bridge` — Wi-Fi/LAN devices (Android TV / Airtel Xstream box, smart TVs, local-API plugs). Browsers cannot open raw TCP/UDP sockets or call `http://` LAN devices from an HTTPS page, so a small always-on **Live House bridge** (Node, on a Raspberry Pi / spare Mac / mini PC at home) talks to them and to Firestore. The web app writes commands to Firestore; the bridge executes them and writes back state. The same bridge can also hold a BLE connection so the LED bar works from anywhere and from Google Home.
+- `cloud` — devices with a vendor cloud (Tuya/Smart Life plugs and extension boards, etc.): Firebase Cloud Functions call the vendor API with secrets kept server-side (needs Blaze).
+
+Google Home: Cloud-to-cloud integration (Google Home Developer Console) with fulfilment in Cloud Functions → Firestore → bridge/cloud drivers. Household members added in Google Home control everything from Nest/voice.

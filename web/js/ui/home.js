@@ -198,6 +198,27 @@ export function applyFavourite(ctx, fav) {
 }
 
 /* ================= Household settings ================= */
+/**
+ * Chrome only remembers Bluetooth devices across reloads (so the app can reconnect without the
+ * picker) when getDevices()/watchAdvertisements() exist. On desktop Chrome they sit behind a flag.
+ * Pages can't open chrome:// links, so offer a copy button and the steps.
+ */
+function reconnectCard() {
+  const bt = navigator.bluetooth;
+  if (!bt || (bt.getDevices && 'watchAdvertisements' in (globalThis.BluetoothDevice?.prototype || {}))) return null;
+  const isChrome = /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent);
+  const flag = isChrome ? 'chrome://flags/#enable-web-bluetooth-new-permissions-backend' : 'edge://flags/#enable-web-bluetooth-new-permissions-backend';
+  return h('section.card',
+    h('h2.card-title', 'Reconnect automatically'),
+    h('p.hint', 'This browser forgets Bluetooth devices when the page reloads, so you tap Connect each time. Turn on one browser setting and the app reconnects by itself, like the ZENGGE app.'),
+    h('ol.steps',
+      h('li', 'Copy the setting link below and paste it into the address bar.'),
+      h('li', 'Set "Use the new permissions backend for Web Bluetooth" to Enabled.'),
+      h('li', 'Relaunch the browser, then connect each device once more.')),
+    h('div.btn-row',
+      h('button.btn.btn-primary', { type: 'button', onclick: () => copyText(flag) }, icon('copy', { size: 18 }), 'Copy setting link')));
+}
+
 export function renderSettings(ctx) {
   const el = h('div.screen.settings');
 
@@ -234,9 +255,11 @@ export function renderSettings(ctx) {
           icon('back', { size: 18 }))),
         h('button.btn', { type: 'button', onclick: async () => { const r = await ctx.addDevice(); if (r) ctx.navigate(`#/d/${r.id}`); } }, icon('plus', { size: 18 }), 'Add device'))),
 
+    reconnectCard(),
+
     h('section.card',
       h('h2.card-title', 'Share with flatmates'),
-      h('p.hint', 'This link carries device names, rooms, saved scenes and favourites. It never includes Bluetooth pairing.'),
+      h('p.hint', 'This link carries device names, rooms, saved scenes and favourites, plus each Bluetooth device\'s broadcast name and address so their phone finds the right one. Each person still taps once to pair.'),
       linkBox,
       h('div.btn-row',
         h('button.btn.btn-primary', { type: 'button', onclick: () => copyText(linkBox.value) }, icon('copy', { size: 18 }), 'Copy link'),

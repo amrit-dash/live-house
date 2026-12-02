@@ -13,3 +13,4 @@ capture/colormodel.json
 .venv/
 .firebase/
 *.local
+capture/sessions/

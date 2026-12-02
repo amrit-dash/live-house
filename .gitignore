@@ -1,0 +1,15 @@
+capture/recordings/
+capture/recordings_old/
+capture/*.npz
+capture/*.pkl
+__pycache__/
+.led_addr
+docs/zengge-app/
+capture/*.jpg
+capture/*.png
+capture/*.log
+capture/*.wav
+capture/colormodel.json
+.venv/
+.firebase/
+*.local

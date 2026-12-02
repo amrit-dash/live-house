@@ -1,0 +1,399 @@
+// ZenggeBar: device driver for the ZENGGE LEDnetWF "Symphony" bar.
+// Holds the desired state ({ on, brightness, mode }) and keeps the bar in step with it:
+// latest-wins, at most one resend per 150 ms, power-on guard, scene engine, app-mic volume feed.
+import { cmd, LAYOUT } from './protocol.js';
+import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
+import { createSceneEngine } from './scenes.js';
+import { audio, createVolumeFeed } from '../../core/audio.js';
+
+const THROTTLE_MS = 150;
+const LOG_MAX = 200;
+const DEFAULT_PIXELS = 73;
+
+const clone = o => (o == null ? o : JSON.parse(JSON.stringify(o)));
+const keyOf = m => JSON.stringify(m ?? null);
+const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
+const isAppMusic = m => m?.kind === 'music' && m.source === 'app';
+
+function rgbToHsv([r, g, b]) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return { h: Math.round(h), s: max ? Math.round(d / max * 100) : 0, v: Math.round(max / 255 * 100) };
+}
+
+/** Turn a parsed 81 reply into { on, brightness?, mode } (mode null when it can't be expressed). */
+function stateFromBar(s) {
+  const out = { on: !!s.on, brightness: null, mode: null };
+  if (s.mode === 'effect') {
+    out.mode = { kind: 'effect', n: s.effect, speed: clampInt(s.speed, 1, 100) };
+    out.brightness = clampInt(s.brightness, 1, 100);
+  } else if (s.mode === 'static' && s.rgb) {
+    const { h, s: sat, v } = rgbToHsv(s.rgb);
+    out.mode = { kind: 'colour', h, s: sat };
+    out.brightness = clampInt(v, 1, 100);
+  } else if (s.mode === 'music') {
+    // The 81 reply doesn't say which mic: assume the bar's own (no feed needed).
+    out.mode = { kind: 'music', source: 'bar', pattern: clampInt(s.effect, 1, 16), fg: s.fg || [255, 255, 255], bg: [0, 0, 0], sensitivity: 50 };
+  }
+  return out;
+}
+
+export class ZenggeBar extends EventTarget {
+  static type = 'zengge-bar';
+  static label = 'LED bar';
+  static capabilities = { power: true, brightness: true, colour: true, effects: true, scenes: true, music: true, pixels: true };
+
+  /** Picker (user gesture). Returns { deviceId, name }. */
+  static async pair() {
+    const d = await requestDevice();
+    return { deviceId: d.id, name: d.name && d.name !== 'undefined' ? d.name : 'LED bar' };
+  }
+  static get supported() { return bluetoothSupported(); }
+
+  status = 'disconnected';
+  state;
+  barState = null;
+  pixels = DEFAULT_PIXELS;
+  log = [];
+  /** Volume packets sent since the feed last started (not logged one by one). */
+  volumeSent = 0;
+
+  #link = new ZenggeLink();
+  #engine;
+  #feed;
+  #sent = null;          // last state actually pushed to the bar ({on, brightness, mode}) or null = unknown
+  #barOn = null;         // what we believe the bar's power is (from replies and our own sends)
+  #dirty = false;
+  #applying = false;
+  #applyTimer = null;
+  #lastApply = 0;
+  #adopted = false;      // bar state was considered for adoption on this instance's first connect
+  #idleTimer = null;
+  #barReplies = 0;       // count of 81 replies, to wait for a fresh one after connecting
+
+  constructor(record) {
+    super();
+    this.record = record;
+    record.settings ||= {};
+    record.ble ||= {};
+    const st = record.state || {};
+    this.state = {
+      on: st.on ?? true,
+      brightness: clampInt(st.brightness ?? 80, 1, 100),
+      mode: clone(st.mode) ?? null,
+    };
+
+    this.#engine = createSceneEngine({ send: p => this.#sendForEngine(p), cmd, n: this.pixels });
+    this.#feed = createVolumeFeed(audio, { send: v => this.#sendVolume(v) });
+
+    this.#link.addEventListener('log', e => this.#log(e.detail.level, e.detail.text));
+    this.#link.addEventListener('status', e => this.#onLinkStatus(e.detail));
+    this.#link.addEventListener('state', e => this.#onBarState(e.detail));
+    this.#link.addEventListener('config', e => {
+      const px = e.detail?.pixels;
+      if (px > 0 && px <= 2048 && px !== this.pixels) {
+        this.pixels = px;
+        this.#engine.stop?.();
+        this.#engine = createSceneEngine({ send: p => this.#sendForEngine(p), cmd, n: px });
+      }
+      this.#log('info', `strip: ${e.detail.pixels} px, ${e.detail.ic}, ${e.detail.wiring}`);
+    });
+  }
+
+  get name() { return this.record.name; }
+  get connected() { return this.status === 'connected'; }
+
+  // ---------------- connection ----------------
+
+  /** Reconnect the known device, or show the picker when interactive and it isn't known. */
+  async connect({ interactive = false } = {}) {
+    if (this.status !== 'disconnected') return this.connected;
+    if (!bluetoothSupported()) { this.#log('err', 'Web Bluetooth not available'); return false; }
+    let device = await findDevice(this.record.ble.deviceId);
+    if (!device && interactive) {
+      device = await requestDevice();
+      if (this.record.ble.deviceId !== device.id) {
+        this.record.ble.deviceId = device.id;
+        this.#log('info', `paired ${device.name || device.id}`);
+      }
+    }
+    if (!device) { this.#log('info', 'bar not known to this browser yet: connect interactively'); return false; }
+    this.#touch();
+    try { await this.#link.open(device); }
+    catch (err) { this.#emit('status', { status: this.status, reason: err.message }); return false; }
+    return this.#link.connected;
+  }
+
+  disconnect() {
+    this.#stopDynamic();
+    this.#link.disconnect();
+  }
+
+  #onLinkStatus({ state, reason }) {
+    const prev = this.status;
+    this.status = state;
+    if (state === 'connected') {
+      this.#touch();
+      // Wait for the post-connect refresh (link emits 'state' before resolving open()).
+      const seen = this.#barReplies;
+      queueMicrotask(() => this.#afterConnect(seen));
+    } else if (state === 'disconnected') {
+      this.#stopDynamic();
+      this.#sent = null;
+      this.#barOn = null;
+      clearTimeout(this.#applyTimer); this.#applyTimer = null;
+      clearTimeout(this.#idleTimer);
+    }
+    if (prev !== state || reason) this.#emit('status', { status: state, reason });
+  }
+
+  async #afterConnect(seen) {
+    // Give the link's initial strip-config + state query a chance to land.
+    const start = Date.now();
+    while (this.connected && this.#barReplies === seen && Date.now() - start < 9000) await new Promise(r => setTimeout(r, 100));
+    if (!this.connected) return;
+    if (!this.#adopted) {
+      this.#adopted = true;
+      if (!this.state.mode && this.#barReplies !== seen) {
+        const b = stateFromBar(this.barState);
+        this.state = { on: b.on, brightness: b.brightness ?? this.state.brightness, mode: b.mode };
+        this.#sent = clone(this.state);
+        this.#log('info', 'adopted the bar\'s current state');
+        this.#emit('state', this.state);
+        return;
+      }
+    }
+    // Make the bar match the desired state (also restarts the app-mic feed / scene engine).
+    this.#sent = null;
+    this.#want();
+  }
+
+  #onBarState(s) {
+    this.barState = s;
+    this.#barReplies++;
+    this.#barOn = s.on;
+    this.#emit('barstate', s);
+  }
+
+  // ---------------- desired state ----------------
+
+  setPower(on) {
+    on = !!on;
+    if (this.state.on === on) return;
+    this.state = { ...this.state, on };
+    this.#changed();
+  }
+
+  setBrightness(b) {
+    b = clampInt(b, 1, 100);
+    if (this.state.brightness === b) return;
+    this.state = { ...this.state, brightness: b };
+    this.#changed();
+  }
+
+  /** Switch mode; also turns the bar on (choosing something to show implies on). */
+  apply(mode) {
+    this.state = { ...this.state, on: true, mode: clone(mode) };
+    this.#changed();
+  }
+
+  #changed() {
+    this.record.state = clone(this.state);
+    this.#emit('state', this.state);
+    this.#touch();
+    this.#want();
+  }
+
+  // ---------------- sync engine ----------------
+
+  #want() { this.#dirty = true; this.#kick(); }
+
+  #kick() {
+    if (this.#applying || this.#applyTimer || !this.connected) return;
+    const wait = Math.max(0, this.#lastApply + THROTTLE_MS - Date.now());
+    this.#applyTimer = setTimeout(() => { this.#applyTimer = null; this.#run(); }, wait);
+  }
+
+  async #run() {
+    if (!this.#dirty || !this.connected) return;
+    this.#dirty = false;
+    this.#applying = true;
+    this.#lastApply = Date.now();
+    try { await this.#sync(clone(this.state)); }
+    catch (err) { this.#log('err', `send failed: ${err.message}`); this.#emit('error', { message: err.message }); }
+    this.#applying = false;
+    if (this.#dirty) this.#kick();
+  }
+
+  async #sync(target) {
+    const prev = this.#sent;
+    if (!target.on) {
+      this.#stopDynamic();
+      if (this.#barOn !== false || prev?.on !== false) await this.#send(cmd.power(false));
+      this.#barOn = false;
+      this.#sent = target;
+      return;
+    }
+
+    // Power-on guard: a switched-off bar ignores mode commands.
+    const freshPower = this.#barOn !== true || prev?.on !== true;
+    if (freshPower) { await this.#send(cmd.power(true)); this.#barOn = true; }
+
+    const m = target.mode, b = target.brightness;
+    const pm = freshPower ? null : prev?.mode;
+    const sameMode = keyOf(pm) === keyOf(m);
+    const bChanged = prev?.brightness !== b;
+
+    if (!m) { this.#stopDynamic(); this.#sent = target; return; }
+
+    if (m.kind === 'scene') {
+      const live = this.#engine.current;
+      const running = pm?.kind === 'scene' && pm.id === m.id && (live === m.id || live?.id === m.id);
+      this.#stopFeed();
+      if (running) {
+        if (pm.speed !== m.speed) this.#engine.setSpeed(m.speed);
+        if (bChanged) this.#engine.setBrightness(b);
+      } else {
+        await this.#engine.play(m.id, { speed: m.speed, brightness: b });
+      }
+      this.#sent = target;
+      return;
+    }
+
+    if (isAppMusic(m)) {
+      // Slider-only changes resend 73 but never restart the feed.
+      this.#engine.stop();
+      if (typeof m.sensitivity === 'number') audio.sensitivity = m.sensitivity;
+      if (!sameMode || bChanged || !this.#feed.running) await this.#send(this.#musicPayload(m, b));
+      if (!this.#feed.running) this.#startFeed();
+      this.#sent = target;
+      return;
+    }
+
+    this.#stopDynamic();
+    if (sameMode && !bChanged) { this.#sent = target; return; }
+    switch (m.kind) {
+      case 'colour': await this.#send(cmd.hsv(m.h, m.s, b)); break;
+      case 'effect': await this.#send(cmd.effect(m.n, m.speed, b)); break;
+      case 'music': await this.#send(this.#musicPayload(m, b)); break;
+      case 'pixels': await this.#send(cmd.zones(this.#scalePixels(m.colors, b), m.transition ?? 1, m.speed ?? 50), 'frame'); break;
+      default: this.#log('err', `unknown mode kind ${m.kind}`);
+    }
+    this.#sent = target;
+  }
+
+  #musicPayload(m, b) {
+    return cmd.music({
+      mic: m.source === 'app' ? 'app' : 'bar', display: m.display === 'screen' ? 'screen' : 'strip',
+      effect: m.pattern ?? 1,
+      fg: m.fg ?? [255, 0, 255], bg: m.bg ?? [0, 0, 0],
+      sensitivity: m.sensitivity ?? 50, brightness: b,
+    });
+  }
+
+  /** No brightness byte in 59: scale RGB by (b/100)^2.2, keeping lit channels ≥ 1. */
+  #scalePixels(colors = [], b) {
+    const k = Math.pow(b / 100, 2.2);
+    const out = [];
+    for (let i = 0; i < this.pixels; i++) {
+      const c = colors[i] || [0, 0, 0];
+      out.push(c.map(v => (v > 0 ? Math.max(1, Math.round(v * k)) : 0)));
+    }
+    return out;
+  }
+
+  // ---------------- dynamic helpers ----------------
+
+  #startFeed() {
+    if (!this.connected) return;
+    this.volumeSent = 0;
+    this.#link.pollPaused = true;
+    this.#feed.start();
+    this.#log('info', `app mic: streaming volume (audio ${audio.state})`);
+  }
+
+  #stopFeed() {
+    if (!this.#feed.running) return;
+    this.#feed.stop();
+    this.#link.pollPaused = false;
+    this.#log('info', `app mic: stopped after ${this.volumeSent} volume packets`);
+  }
+
+  #stopDynamic() {
+    this.#stopFeed();
+    try { this.#engine.stop(); } catch { /* ignore */ }
+  }
+
+  #sendVolume(v) {
+    if (!this.#link.connected) return Promise.resolve(false);
+    const payload = Array.isArray(v) ? v : cmd.appVolume(v);
+    this.volumeSent++;
+    return this.#link.sendLatest('volume', payload);
+  }
+
+  /** Scene engine sends: zones frames go through the latest-wins 'frame' slot. */
+  #sendForEngine(payload) {
+    if (!this.#link.connected) return Promise.reject(new Error('Bar not connected'));
+    return this.#send(payload, payload[0] === 0x59 ? 'frame' : null);
+  }
+
+  /** Every non-volume payload goes through here so it is logged as hex. */
+  #send(payload, latestKey = null) {
+    const n = payload.length;
+    this.#log('tx', n > 40 ? `${hex(payload.slice(0, 16))} … (${n} bytes)` : hex(payload));
+    return latestKey ? this.#link.sendLatest(latestKey, payload) : this.#link.send(payload);
+  }
+
+  // ---------------- experimental ----------------
+
+  /** Send a researched-but-unverified command and log exactly what went out. */
+  async probe(name, opts = {}) {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    if (!this.record.settings.experimental) this.#log('info', 'probe sent with the experimental flag off');
+    let payload;
+    switch (name) {
+      case 'brightness3B01': payload = cmd.brightness(opts.b ?? this.state.brightness); break;
+      case 'settled41': payload = cmd.settled({ mode: 2, fg: [255, 0, 0], bg: [0, 0, 255], speed: 50, dir: 0, ...opts }); break;
+      case 'candle39': payload = cmd.candle({ rgb: [255, 120, 20], speed: 16, bright: this.state.brightness, extent: 2, ...opts }); break;
+      default: throw new Error(`unknown probe ${name}`);
+    }
+    this.#stopDynamic();
+    this.#log('info', `probe ${name}: ${hex(payload)}`);
+    await this.#send(payload);
+    this.#sent = null;   // the bar no longer matches the desired state
+    setTimeout(() => this.#link.refresh(), 400);
+    return payload;
+  }
+
+  // ---------------- idle auto-disconnect ----------------
+
+  #touch() {
+    clearTimeout(this.#idleTimer);
+    const min = +this.record.settings.idleDisconnectMin || 0;
+    if (min <= 0) return;
+    this.#idleTimer = setTimeout(() => {
+      if (!this.connected) return;
+      // Something is actively streaming from this device: not idle.
+      if (this.#feed.running || this.#engine.current) { this.#touch(); return; }
+      this.#log('info', `idle for ${min} min: disconnecting so others can use the bar`);
+      this.disconnect();
+    }, min * 60000);
+  }
+
+  // ---------------- events ----------------
+
+  #log(level, text) {
+    const entry = { t: Date.now(), level, text };
+    this.log.push(entry);
+    if (this.log.length > LOG_MAX) this.log.splice(0, this.log.length - LOG_MAX);
+    this.#emit('log', entry);
+  }
+
+  #emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+}

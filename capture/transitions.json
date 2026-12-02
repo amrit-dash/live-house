@@ -1,0 +1,59 @@
+{
+ "running": {
+  "1": 1.9,
+  "25": 3.16,
+  "50": 5.91,
+  "75": 16.12,
+  "100": 55.43
+ },
+ "breathing": {
+  "1": {
+   "period_s": 7.53,
+   "min_over_max": 0.94
+  },
+  "25": {
+   "period_s": 3.52,
+   "min_over_max": 0.86
+  },
+  "50": {
+   "period_s": 2.16,
+   "min_over_max": 0.89
+  },
+  "75": {
+   "period_s": 2.98,
+   "min_over_max": 0.86
+  },
+  "100": {
+   "period_s": 0.52,
+   "min_over_max": 0.87
+  }
+ },
+ "strobe": {
+  "1": {
+   "period_s": 3.578,
+   "on_fraction": 0.6
+  },
+  "50": {
+   "period_s": 1.068,
+   "on_fraction": 0.46
+  },
+  "100": {
+   "period_s": 0.068,
+   "on_fraction": 0.55
+  }
+ },
+ "jump": {
+  "1": {
+   "changes": 411,
+   "uniformity": 0.4
+  },
+  "50": {
+   "changes": 410,
+   "uniformity": 0.41
+  },
+  "100": {
+   "changes": 520,
+   "uniformity": 0.4
+  }
+ }
+}

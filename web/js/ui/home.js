@@ -74,7 +74,7 @@ export function renderHome(ctx) {
       return [h('section.empty',
         h('div.empty-art', icon('bar', { size: 40 })),
         h('h2', 'Add your first device'),
-        h('p', 'Turn the LED bar on, keep your phone close, then pick it from the Bluetooth list.'),
+        h('p', 'Pick what you are adding. Bluetooth devices need to be switched on and close to this phone or laptop.'),
         addTile(true))];
     }
     const byRoom = new Map();
@@ -95,9 +95,9 @@ export function renderHome(ctx) {
 
   function addTile(big = false) {
     return h('button.tile.tile-add', { type: 'button', class: big ? 'tile-add-big' : null, onclick: async () => {
-      const rec = await ctx.addLedBar();
+      const rec = await ctx.addDevice();
       if (rec) ctx.navigate(`#/d/${rec.id}`);
-    } }, icon('plus', { size: 22 }), h('span', 'Add LED bar'));
+    } }, icon('plus', { size: 22 }), h('span', 'Add device'));
   }
 
   function deviceTile(record) {
@@ -232,7 +232,7 @@ export function renderSettings(ctx) {
         store.devices.map(d => h('a.row.row-link', { href: `#/d/${d.id}` },
           h('span.row-text', h('span', d.name), h('small.hint', `${d.room || DEFAULT_ROOM} · ${ctx.connInfo(d).text}`)),
           icon('back', { size: 18 }))),
-        h('button.btn', { type: 'button', onclick: async () => { const r = await ctx.addLedBar(); if (r) ctx.navigate(`#/d/${r.id}`); } }, icon('plus', { size: 18 }), 'Add LED bar'))),
+        h('button.btn', { type: 'button', onclick: async () => { const r = await ctx.addDevice(); if (r) ctx.navigate(`#/d/${r.id}`); } }, icon('plus', { size: 18 }), 'Add device'))),
 
     h('section.card',
       h('h2.card-title', 'Share with flatmates'),

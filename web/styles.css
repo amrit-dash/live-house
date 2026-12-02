@@ -533,3 +533,8 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Add device: type list */
+.type-item { display: flex; align-items: center; gap: 14px; text-align: left; min-height: 60px; }
+.type-item .row-text { display: flex; flex-direction: column; gap: 2px; }
+.type-item:disabled { opacity: .45; cursor: default; }

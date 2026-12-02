@@ -4,7 +4,7 @@
 //   #/settings    household settings
 //   #import=...   import sheet (then lands on home)
 
-import { drivers } from './drivers/registry.js';
+import { drivers, deviceTypes } from './drivers/registry.js';
 import { store, save, getDevice, addDevice, removeDevice, ledBarRecord, readShareFromHash, mergeImport, DEFAULT_ROOM } from './core/store.js';
 import { h, clear, sheet, toast, icon } from './ui/components.js';
 import { renderHome, renderSettings } from './ui/home.js';
@@ -86,7 +86,25 @@ function ensureConnected(record) {
   if (d && d.status === 'disconnected') connect(record, { interactive: true });
 }
 
-/** "Add LED bar": pair from the user gesture, then save + connect. */
+/** "Add device": pick a type, then pair it from the same tap (Bluetooth needs a user gesture). */
+function addDeviceFlow() {
+  return new Promise(resolve => {
+    let picked = false;
+    const s = sheet({
+      title: 'Add device',
+      onClose: () => { if (!picked) resolve(null); },
+      content: h('div.menu.device-types', deviceTypes.map(t => h('button.menu-item.type-item', {
+        type: 'button', disabled: !t.available,
+        onclick: () => { picked = true; s.close(); resolve(pairers[t.type]()); },
+      }, icon(t.icon, { size: 22 }),
+        h('span.row-text', h('span', t.label), h('small.hint', t.available ? t.blurb : `${t.blurb} · coming soon`))))),
+    });
+  });
+}
+
+const pairers = { 'zengge-bar': () => addLedBar() };
+
+/** LED bar: pair from the user gesture, then save + connect. */
 async function addLedBar() {
   const { Driver } = drivers['zengge-bar'];
   if (!Driver.supported) { toast(NO_BT_TEXT, { kind: 'err', ms: 6000 }); return null; }
@@ -125,7 +143,7 @@ function connInfo(record) {
 
 const navigate = hash => { if (location.hash !== hash) location.hash = hash; else route(); };
 
-const ctx = { app, store, save, changed, driverFor, connect, ensureConnected, addLedBar, forget, connInfo, navigate, getDevice };
+const ctx = { app, store, save, changed, driverFor, connect, ensureConnected, addDevice: addDeviceFlow, addLedBar, forget, connInfo, navigate, getDevice };
 
 /* ---------- shell: sidebar (desktop) + tab bar (mobile) ---------- */
 const view = document.getElementById('view');

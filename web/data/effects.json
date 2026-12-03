@@ -2,13 +2,13 @@
  "fps": 15,
  "leds": 73,
  "format": "uint8 RGB, frames x 73 x 3 per effect at byte offset; LED index 0 = LED1 (controller end)",
- "dimLevel": 110,
+ "dimLevel": 170,
  "recorded": {
   "speed": 100,
   "brightness": 100,
   "captureFps": 30
  },
- "notes": "Clips come from the raw camera profiles (analysis/effects_raw.py), not the decoded/*.npz reader output. Brightness has two firmware levels: full (255) and dim (stored as 110, measured ~35-45% drive).",
+ "notes": "Clips come from the raw camera profiles (analysis/effects_raw.py), not the decoded/*.npz reader output. Values are display-ready: linear LED drive encoded with gamma 2.2. The firmware uses two drive levels: full (255) and dim (~35-45% drive, stored as 170).",
  "effects": {
   "1": {
    "name": "Rainbow flow ←",

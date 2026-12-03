@@ -131,6 +131,13 @@ export const cmd = {
     return out;
   },
 
+  // Solid colour with an on-bar fade (Protocol/b.a0, used by the app's camera mode for 0xA3):
+  //   36 D1 R G B 00 T_hi T_lo. T is the fade time (big-endian); the app sends 10.
+  fadeColour: (rgb, t = 10) => {
+    const tt = clamp(t, 0, 0xffff);
+    return [0x36, 0xd1, ...rgb.map(c => clamp(c, 0, 255)), 0x00, tt >> 8, tt & 0xff];
+  },
+
   // Favourites playlist (Protocol/s): 43 id x 50 (zero-padded) speed brightness. The bar cycles
   // the listed built-in (42) effects by itself.
   favCycle: (ids, speed, brightness) => {

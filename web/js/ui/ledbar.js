@@ -21,6 +21,8 @@ import { store, save, modeKey, isFavourite, toggleFavourite, addScene, removeSce
 import { describeMode, applyFavourite } from './home.js';
 import { scheduleCard } from './schedule.js';
 import { ensureDayCycleTimers, clearDayCycleTimers } from '../drivers/zengge/daytimers.js';
+import { screenPanel } from './screensync.js';
+import { screenPreview } from '../drivers/zengge/screensync.js';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const WIDE = matchMedia('(min-width: 1000px)');
@@ -31,6 +33,7 @@ const TABS = [
   { id: 'effects', label: 'Effects', icon: 'sparkle', help: 'The bar’s 100 built-in effects. Previews replay camera recordings of the real bar.' },
   { id: 'music', label: 'Music', icon: 'music', help: 'The bar reacts to sound, from its own microphone or from this device’s.' },
   { id: 'custom', label: 'Custom', icon: 'brush', help: 'Paint individual LEDs, or build a programme the bar plays by itself.' },
+  { id: 'screen', label: 'Screen', icon: 'monitor', help: 'The bar follows what is on this computer’s screen.' },
 ];
 const SWATCHES = [
   { name: 'Warm white', h: 32, s: 45 }, { name: 'White', h: 0, s: 0 }, { name: 'Red', h: 0, s: 100 },
@@ -48,9 +51,9 @@ const MOTIONS = ZONE_MOTIONS.map(({ id, label }) => ({ id, label }));
 const DIRS = [{ id: 0, label: 'Forward' }, { id: 1, label: 'Reverse' }];
 const KIND_LABEL = {
   scene: 'Scene', colour: 'Solid colour', effect: 'Built-in effect', music: 'Music', settled: 'Two-colour effect',
-  pixels: 'Custom paint', diy: 'Programme on the bar', favcycle: 'Favourites playlist',
+  pixels: 'Custom paint', diy: 'Programme on the bar', favcycle: 'Favourites playlist', screen: 'Screen sync',
 };
-const TAB_OF = { scene: 'scenes', music: 'music', effect: 'effects', favcycle: 'effects', colour: 'colour', settled: 'colour', pixels: 'custom', diy: 'custom' };
+const TAB_OF = { scene: 'scenes', music: 'music', effect: 'effects', favcycle: 'effects', colour: 'colour', settled: 'colour', pixels: 'custom', diy: 'custom', screen: 'screen' };
 const newStep = () => ({ mode: 1, speed: 50, fg: [255, 60, 0], bg: [0, 0, 0], dir: 0 });
 const clone = o => JSON.parse(JSON.stringify(o));
 const sameRgb = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -110,6 +113,7 @@ export function render({ record, driver, ctx }) {
     if (m.kind === 'diy') put('diy', clone(m));
     if (m.kind === 'pixels') put('pixels', clone(m));
     if (m.kind === 'favcycle') draft.favSpeed = m.speed ?? draft.favSpeed;
+    if (m.kind === 'screen') put('screen', clone(m));
   };
   syncDraftFromState();
 
@@ -214,7 +218,7 @@ export function render({ record, driver, ctx }) {
     const t = TABS.find(x => x.id === tab);
     secTitle.textContent = t.label;
     secHelp.textContent = t.help;
-    const make = { scenes: scenesPanel, colour: colourPanel, effects: effectsPanel, music: musicPanel, custom: customPanel }[tab];
+    const make = { scenes: scenesPanel, colour: colourPanel, effects: effectsPanel, music: musicPanel, custom: customPanel, screen: () => screenPanel({ draft, current, applyNow, apply, saveDraft }) }[tab];
     panel = make();
     panelHost.replaceChildren(panel.el);
   }
@@ -1484,7 +1488,8 @@ export function render({ record, driver, ctx }) {
     const k = modeKey(mode) + count;
     if (k !== srcKey) { srcKey = k; src = mode ? makeSource(mode, { n: count, audio }) : null; buf = new Float32Array(count * 3); }
     const t = reduceMotion.matches ? 1.3 : ts / 1000;
-    if (src) src(t, buf); else buf.fill(0);
+    if (mode?.kind === 'screen') { if (screenPreview.buf?.length === buf.length) buf.set(screenPreview.buf); else buf.fill(0); }
+    else if (src) src(t, buf); else buf.fill(0);
     const g = st.on || (!st.mode && painting) ? (st.brightness ?? 100) / 100 : 0;
     if (g !== 1) for (let i = 0; i < buf.length; i++) buf[i] *= g;
     renderer.draw(buf);

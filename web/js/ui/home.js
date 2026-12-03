@@ -24,6 +24,7 @@ export function describeMode(mode) {
       return saved ? saved.name : `Programme · ${mode.steps?.length ?? 0} steps`;
     }
     case 'scene': return SCENES.find(s => s.id === mode.id)?.name || 'Scene';
+    case 'screen': return mode.style === 'ambient' ? 'Screen sync · ambient' : 'Screen sync';
     case 'pixels': {
       const saved = store.scenes.find(s => modeKey(s.mode) === modeKey(mode));
       return saved ? saved.name : 'Custom';

@@ -9,6 +9,7 @@ import { runSpeed } from './catalog.js';
 import { resolveParams, assignParams } from './sceneparams.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
 import { buildTimersPacket, parseTimers, sameSlots } from './timers.js';
+import { startScreenSync } from './screensync.js';
 
 const THROTTLE_MS = 150;
 const LOG_MAX = 200;
@@ -131,6 +132,7 @@ export class ZenggeBar extends EventTarget {
   #idleTimer = null;
   #barReplies = 0;       // count of 81 replies, to wait for a fresh one after connecting
   #stream = null;        // live scene streamer { id, speed, b, gen, buf, frames, dropped, ... } or null
+  #screen = null;        // screen sync session (screensync.js) or null
 
   constructor(record) {
     super();
@@ -328,6 +330,17 @@ export class ZenggeBar extends EventTarget {
 
     if (!m) { this.#stopDynamic(); this.#sent = target; return; }
 
+    if (m.kind !== 'screen') this.#stopScreen();
+    else {
+      // Screen sync: the session samples the screen and sends on its own clock; settings and
+      // brightness change in place.
+      this.#stopStream(); this.#stopFeed(); this.#engine.stop();
+      if (this.#screen && !this.#screen.stopped) this.#screen.update(m, b);
+      else this.#startScreen(m, b);
+      this.#sent = target;
+      return;
+    }
+
     if (m.kind === 'scene' && isLiveStyle(m.id, m.style)) {
       // Live: the app renders every frame and streams it (keeps running until the mode changes).
       this.#stopFeed();
@@ -488,10 +501,10 @@ export class ZenggeBar extends EventTarget {
     // bar's own colour fade, 36 D1 R G B 00 T_hi T_lo (vendor camera mode; verified on the bar:
     // accepted, switches it to solid colour 61 0b). The bar then glides from one target to the
     // next instead of jumping, and the 8-byte write is one packet instead of two. T is the fade
-    // time; the vendor app sends 10 at camera rate and 20 per music beat, so we send one frame
-    // period in what looks like 10 ms units (unconfirmed: no camera).
+    // time (unit unconfirmed); the vendor camera mode pairs T 150/70/25/15 with sampling every
+    // 400/200/100/60 ms, i.e. T ≈ 0.25-0.37 × the period in ms, so we use the same ratio.
     const uniform = isUniform(s.bytes, s.n);
-    const fadeT = Math.max(1, Math.round(1000 / liveFps(this.#link, this.record.settings) / 10));
+    const fadeT = Math.max(1, Math.round(0.25 * 1000 / liveFps(this.#link, this.record.settings)));
     const payload = uniform
       ? [0x36, 0xd1, s.bytes[0], s.bytes[1], s.bytes[2], 0x00, fadeT >> 8, fadeT & 0xff]
       : cmd.zones(zonesForBar(colors, TRANSITION.STATIC), TRANSITION.STATIC, 0, 0);
@@ -590,7 +603,25 @@ export class ZenggeBar extends EventTarget {
     this.#log('info', `live ${s.id}: stopped after ${s.frames} frames (${secs > 0 ? (s.frames / secs).toFixed(1) : 0} fps average, ${s.skipped} ticks skipped)`);
   }
 
+  #startScreen(m, b) {
+    if (!this.connected) return;
+    this.#link.pollPaused = true;
+    this.#screen = startScreenSync(m, b, {
+      link: this.#link, n: this.pixels, flip: () => !!this.record.settings.flip,
+      fps: () => liveFps(this.#link, this.record.settings), sleep, log: (l, t) => this.#log(l, t),
+      onError: message => { this.#emit('error', { message }); if (!this.#feed.running && !this.#stream) this.#link.pollPaused = false; },
+    });
+  }
+
+  #stopScreen() {
+    if (!this.#screen) return;
+    this.#screen.stop();
+    this.#screen = null;
+    if (!this.#feed.running && !this.#stream) this.#link.pollPaused = false;
+  }
+
   #stopDynamic() {
+    this.#stopScreen();
     this.#stopStream();
     this.#stopFeed();
     try { this.#engine.stop(); } catch { /* ignore */ }
@@ -705,7 +736,7 @@ export class ZenggeBar extends EventTarget {
     this.#idleTimer = setTimeout(() => {
       if (!this.connected) return;
       // Something is actively streaming from this device: not idle.
-      if (this.#feed.running || this.#engine.current || this.#stream) { this.#touch(); return; }
+      if (this.#feed.running || this.#engine.current || this.#stream || this.#screen) { this.#touch(); return; }
       this.#log('info', `idle for ${min} min: disconnecting so others can use the bar`);
       this.disconnect();
     }, min * 60000);

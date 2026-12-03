@@ -240,7 +240,11 @@ export class ZenggeBar extends EventTarget {
         // The 81 reply lacks the music settings (mic, pattern set, colours, sensitivity): ask with 72.
         const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);
         if (mu) {
-          Object.assign(b.mode, { source: mu.source, display: mu.display, pattern: mu.pattern, fg: mu.fg, bg: mu.display === 'screen' ? mu.bg : mu.fg, sensitivity: mu.sensitivity || 100 });
+          // The 72 reply carries zeros for the colours; the 81 reply's colour (already in b.mode.fg) is the real one.
+          const blank = c => !c || c.every(v => v === 0);
+          const fg = blank(mu.fg) ? (blank(b.mode.fg) ? (m?.fg || [255, 255, 255]) : b.mode.fg) : mu.fg;
+          const bg = mu.display === 'screen' ? (blank(mu.bg) ? (m?.bg || [255, 0, 0]) : mu.bg) : fg;
+          Object.assign(b.mode, { source: mu.source, display: mu.display, pattern: mu.pattern, fg, bg, sensitivity: mu.sensitivity || 100 });
           if (mu.brightness) b.brightness = mu.brightness;
         }
       }

@@ -97,7 +97,7 @@ function stateFromBar(s) {
 }
 
 /** Default 'app closed' sensitivity as a share of the open one (user can set it exactly). */
-const CLOSED_SENS_FACTOR = 0.5;
+const CLOSED_SENS_FACTOR = 0.8;
 
 export class ZenggeBar extends EventTarget {
   static type = 'zengge-bar';

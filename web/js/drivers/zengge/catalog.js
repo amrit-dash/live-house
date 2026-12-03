@@ -65,7 +65,7 @@ const STRIP_NAMES = ['Half-bar colour flash', 'Loudness colour flash', 'Random c
   'Flow meter, far end', 'Colour jitter meter', 'Colour comets', 'Rainbow comets'];
 const SCREEN_LOOKS = ['Flow VU far end', 'Flow VU near end', 'Gradient VU far end', 'Gradient VU near end', 'Hue-cycle VU far end',
   'Hue-cycle VU near end', 'Colour VU far end', 'Colour VU near end', 'Flow VU centre-out', 'Colour VU centre-out'];
-const STRIP_SAME = { 8: 6, 9: 6 };
+const STRIP_SAME = {};   // the app pictures show all 16 light-bar patterns are different
 // Variant 3 of the centre looks (27, 30) hides the fill most of the time, so it stays distinct.
 const screenSame = p => { const base = Math.floor((p - 1) / 3) * 3 + 1; return p === base || p === 27 || p === 30 ? null : base; };
 const STRIP = STRIP_NAMES.map((label, i) => {

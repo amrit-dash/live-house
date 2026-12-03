@@ -288,7 +288,19 @@ function patternRenderer(m, F, B, n, seed) {
   let flash = null;
   const events = [];
   const posOf = d => (origin === 'LED73' ? n - 1 - d : d);
+  // 'layout': fixed colours along the bar as in the ZENGGE app's picture of the pattern.
+  const lay = P.layout || null;
+  const layColour = i => {                                   // i = LED distance from LED 1
+    const x = i / n, L = pal.length;
+    if (lay === 'gradient') return palLerp(pal, x, false);
+    if (lay === 'soft') return palLerp(pal, x * L, true);
+    const bl = P.blockLeds || Math.max(3, Math.round(n / (L * 2)));
+    const k = Math.floor(i / bl);
+    if (lay === 'dashes' && i % bl >= bl - 2) return null;     // gap between dashes
+    return pal[k % L];
+  };
   const colourAt = (d, t) => {
+    if (mode === 'layout') return layColour(origin === 'LED73' ? n - 1 - d : d) || [0, 0, 0];
     if (mode === 'scroll') return palLerp(pal, (d + t * scrollV) / (m.scroll?.paletteLeds || 73), true);
     if (mode === 'along') return palLerp(pal, d / (P.paletteMeasuredLeds || 46), false);
     if (mode === 'timeCycle') return palLerp(pal, t / cycleS, true);
@@ -349,17 +361,23 @@ function patternRenderer(m, F, B, n, seed) {
         const age = t - flash.t0, life = P.flashS || 0.3;
         if (age < life) {
           const g = age < life * 0.7 ? 1 : 1 - (age - life * 0.7) / (life * 0.3), seg = (P.segments?.[0]?.[1] ?? 37);
-          for (let d = 0; d < Math.round(flash.len) && d < n; d++) set(out, posOf(d), d < seg ? flash.c1 : flash.c2, g);
+          for (let d = 0; d < Math.round(flash.len) && d < n; d++) {
+            const c = mode === 'layout' ? layColour(d) : (d < seg ? flash.c1 : flash.c2);
+            if (c) set(out, posOf(d), c, g);
+          }
         } else flash = null;
       }
     } else if (type === 'burst' || type === 'sparkle') {
       for (let k = events.length - 1; k >= 0; k--) {
         const e = events[k], f = (t - e.t0) / e.life;
         if (f >= 1 || f < 0) { events.splice(k, 1); continue; }
-        if (e.loud) { for (let d = e.a; d < e.a + e.len; d++) add(d, e.c, 1 - f); continue; }
+        if (e.loud) { for (let d = e.a; d < e.a + e.len; d++) { const c = mode === 'layout' ? layColour(d) : e.c; if (c) add(d, c, 1 - f); } continue; }
         const keep = e.len * (1 - f);                            // erodes from one side while it fades
         const from = type === 'burst' || e.side ? e.a + e.len - keep : e.a;
-        for (let d = Math.ceil(from); d < from + keep; d++) add(posOf(d), e.c, type === 'burst' ? 1 - 0.6 * f : 1);
+        for (let d = Math.ceil(from); d < from + keep; d++) {
+          const c = mode === 'layout' ? layColour(posOf(d)) : e.c;
+          if (c) add(posOf(d), c, type === 'burst' ? 1 - 0.6 * f : 1);
+        }
       }
     } else if (type === 'streak') {
       const sp = P.spawnEveryS || 0.93, vel = m.scroll?.ledsPerS || 10, len = P.streakLeds || 6;

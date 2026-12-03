@@ -233,9 +233,13 @@ export class ZenggeBar extends EventTarget {
     // Pushing stale state made every device that grabbed the bar replace the others' settings.
     // Only modes that need this app running (live scenes, app mic, screen sync) are resumed.
     const m = this.state.mode;
-    const appDriven = m && this.state.on && (isAppMusic(m) || m.kind === 'screen' || m.kind === 'scene');
-    if (!appDriven && this.#barReplies !== seen) {
-      const b = stateFromBar(this.barState);
+    const b = this.#barReplies !== seen ? stateFromBar(this.barState) : null;
+    // Resume our app-driven mode only if the bar still looks like we left it: a bar now playing
+    // bar-mic music, a built-in effect or a two-colour effect was set by someone else (or its own
+    // controls), so adopt that instead of switching it away.
+    const barOwnMode = b?.on && b.mode && (b.mode.kind === 'effect' || b.mode.kind === 'settled' || (b.mode.kind === 'music' && !isAppMusic(m)));
+    const appDriven = m && this.state.on && !barOwnMode && (isAppMusic(m) || m.kind === 'screen' || m.kind === 'scene');
+    if (!appDriven && b) {
       if (b.mode?.kind === 'music') {
         // The 81 reply lacks the music settings (mic, pattern set, colours, sensitivity): ask with 72.
         const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);

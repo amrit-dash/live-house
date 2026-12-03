@@ -955,13 +955,7 @@ export function render({ record, driver, ctx }) {
         update({ pattern: v ? 'auto' : Math.min(lastPattern, max) }, true);
         build();
       } });
-      const sens = slider({ label: 'Sensitivity', min: 1, max: 100, value: m.sensitivity, onInput: v => { audio.sensitivity = v; update({ sensitivity: v }); closedSens.set(driver.closedSensitivity); } });
-      // The bar reacts much harder once nothing is connected to it, so it gets its own value for
-      // when the app is closed (sent just before the app lets go of the bar).
-      const closedSens = slider({ label: 'Sensitivity when the app is closed', min: 1, max: 100, value: driver.closedSensitivity,
-        onInput: v => { record.settings.closedSensitivity = v; save(); } });
-      const closedRow = m.source === 'app' ? null : h('div.field-wrap', closedSens,
-        h('p.hint', 'With nothing connected the bar reacts much more strongly to the same sound, so it switches to this value when you close the app, and back when you open it.'));
+      const sens = slider({ label: 'Sensitivity', min: 1, max: 100, value: m.sensitivity, onInput: v => { audio.sensitivity = v; update({ sensitivity: v });} });
       const list = MUSIC[m.display];
       const grid = h('div.tile-grid.fx-grid', list.map(p => {
         const mode = () => ({ ...m, pattern: p.pattern, bg: m.display === 'strip' ? [...m.fg] : m.bg });
@@ -987,7 +981,6 @@ export function render({ record, driver, ctx }) {
             h('div.field-wrap', h('span.field-label', 'Pattern set'), setSeg)),
           m.source === 'app' ? h('div.mic-row', micChip('app'), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('div.mic-row', micChip('preview'), h('p.hint', 'The bar listens with its own microphone. Tap to let this device’s mic drive the preview so it moves with the room. It only affects the preview, and it’s off by default because macOS turns down other audio on this Mac while an app uses the mic.')),
           h('div.music-grid', sens, auto),
-          closedRow,
           colourBox,
           h('div.btn-row', h('button.btn.btn-primary', { type: 'button', onclick: () => applyNow(m) }, icon('play', { size: 16 }), playing ? 'Restart music mode' : 'Start music mode'))),
         h('section.stack',

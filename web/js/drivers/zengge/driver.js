@@ -96,9 +96,6 @@ function stateFromBar(s) {
   return out;
 }
 
-/** Default 'app closed' sensitivity as a share of the open one (user can set it exactly). */
-const CLOSED_SENS_FACTOR = 0.8;
-
 export class ZenggeBar extends EventTarget {
   static type = 'zengge-bar';
   static label = 'LED bar';
@@ -201,31 +198,11 @@ export class ZenggeBar extends EventTarget {
     return this.#link.connected;
   }
 
-  async disconnect() {
-    await this.prepareForClose().catch(() => {});
+  disconnect() {
     this.#stopDynamic();
     this.#link.disconnect();
   }
 
-  // Bar-mic music reacts far harder with nothing connected (measured: calm while any central
-  // holds a connection, wild once it drops), so a sensitivity tuned with the app open is too
-  // high once it closes. Just before letting go, hand the bar the "app closed" sensitivity; the
-  // next connect finds it differs and puts the open value back.
-  get closedSensitivity() {
-    const set = this.record.settings?.closedSensitivity;
-    return set ?? Math.max(1, Math.round((this.state.mode?.sensitivity ?? 100) * CLOSED_SENS_FACTOR));
-  }
-
-  async prepareForClose() {
-    const m = this.state.mode;
-    if (!this.connected || !this.state.on || m?.kind !== 'music' || m.source !== 'bar') return false;
-    const sens = this.closedSensitivity;
-    if (sens === (m.sensitivity ?? 100)) return false;
-    await this.#send(this.#musicPayload({ ...m, sensitivity: sens }, this.state.brightness));
-    this.#sent = null;
-    this.#log('info', `app closing: bar keeps music at sensitivity ${sens}`);
-    return true;
-  }
 
   #onLinkStatus({ state, reason }) {
     const prev = this.status;
@@ -251,50 +228,35 @@ export class ZenggeBar extends EventTarget {
     const start = Date.now();
     while (this.connected && this.#barReplies === seen && Date.now() - start < 9000) await new Promise(r => setTimeout(r, 100));
     if (!this.connected) return;
-    if (!this.#adopted) {
-      this.#adopted = true;
-      if (!this.state.mode && this.#barReplies !== seen) {
-        const b = stateFromBar(this.barState);
+    // The bar is shared (flatmates' phones, the vendor app, timers), so on connect the bar is the
+    // source of truth: adopt what it is doing instead of pushing this device's last-known state.
+    // Pushing stale state made every device that grabbed the bar replace the others' settings.
+    // Only modes that need this app running (live scenes, app mic, screen sync) are resumed.
+    const m = this.state.mode;
+    const appDriven = m && this.state.on && (isAppMusic(m) || m.kind === 'screen' || m.kind === 'scene');
+    if (!appDriven && this.#barReplies !== seen) {
+      const b = stateFromBar(this.barState);
+      if (b.mode?.kind === 'music') {
         // The 81 reply lacks the music settings (mic, pattern set, colours, sensitivity): ask with 72.
-        if (b.mode?.kind === 'music') {
-          const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);
-          if (mu) {
-            Object.assign(b.mode, { source: mu.source, display: mu.display, pattern: mu.pattern, fg: mu.fg, bg: mu.bg, sensitivity: mu.sensitivity || 100 });
-            if (mu.brightness) b.brightness = mu.brightness;
-          }
+        const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);
+        if (mu) {
+          Object.assign(b.mode, { source: mu.source, display: mu.display, pattern: mu.pattern, fg: mu.fg, bg: mu.display === 'screen' ? mu.bg : mu.fg, sensitivity: mu.sensitivity || 100 });
+          if (mu.brightness) b.brightness = mu.brightness;
         }
-        if (!this.connected) return;
-        this.state = { on: b.on, brightness: b.brightness ?? this.state.brightness, mode: b.mode };
-        this.#sent = clone(this.state);
-        this.#log('info', 'adopted the bar\'s current state');
-        this.#emit('state', this.state);
-        return;
       }
-    }
-    // Bar-mic music already running with our settings: leave it alone. Re-sending 73 (and the
-    // power-on before it) restarts the bar's music engine and resets its level tracking, so every
-    // reconnect (e.g. after quitting the app) changed how it reacted to sound.
-    if (await this.#musicAlreadyPlaying()) {
-      this.#barOn = true;
+      if (!this.connected) return;
+      this.#adopted = true;
+      // A mode the 81 reply can't describe (per-LED paint, DIY programme...): keep ours, don't resend.
+      this.state = { on: b.on, brightness: b.brightness ?? this.state.brightness, mode: b.mode || m };
+      this.#barOn = b.on;
       this.#sent = clone(this.state);
-      this.#log('info', 'bar is already playing this music mode: left untouched');
+      this.#log('info', `adopted the bar's current state (${b.mode ? b.mode.kind : 'kept ' + (m?.kind || 'none')}, ${b.on ? 'on' : 'off'})`);
+      this.#emit('state', this.state);
       return;
     }
-    // Make the bar match the desired state (also restarts the app-mic feed / scene engine).
+    // App-driven mode: restart it (also restarts the app-mic feed / scene engine).
     this.#sent = null;
     this.#want();
-  }
-
-  async #musicAlreadyPlaying() {
-    const { on, mode: m, brightness } = this.state;
-    if (!on || m?.kind !== 'music' || m.source !== 'bar' || this.barState?.mode !== 'music' || this.barState?.on === false) return false;
-    const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);
-    if (!mu || !this.connected) return false;
-    const same = mu.source === 'bar' && mu.display === (m.display === 'screen' ? 'screen' : 'strip')
-      && String(mu.pattern) === String(m.pattern) && mu.sensitivity === (m.sensitivity ?? 100)
-      && (!mu.brightness || mu.brightness === brightness);
-    if (!same) this.#log('info', `bar's music settings differ (${JSON.stringify(mu)}): re-sending`);
-    return same;
   }
 
   #onBarState(s) {

@@ -1,7 +1,7 @@
 // ZenggeBar: device driver for the ZENGGE LEDnetWF "Symphony" bar.
 // Holds the desired state ({ on, brightness, mode }) and keeps the bar in step with it:
 // latest-wins, at most one resend per 150 ms, power-on guard, scene engine, app-mic volume feed.
-import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION } from './protocol.js';
+import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION, hexToBytes } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine, isLiveStyle } from './scenes.js';
 import { createLiveStream, quantize, sceneClock, isFlow, flowCycle, segSeconds, flowTexture, flowRotate, flowPeriod, FLOW } from './live.js';
@@ -667,6 +667,8 @@ export class ZenggeBar extends EventTarget {
       case 'brightness3B01': payload = cmd.brightness(opts.b ?? this.state.brightness); break;
       case 'settled41': payload = cmd.settled({ mode: 2, fg: [255, 0, 0], bg: [0, 0, 255], speed: 50, dir: 0, ...opts }); break;
       case 'candle39': payload = cmd.candle({ rgb: [255, 120, 20], speed: 16, bright: this.state.brightness, extent: 2, ...opts }); break;
+      // raw bytes (research): opts.hex = payload without checksum, e.g. '36 d1 ff 00 00 00 00 0a'
+      case 'raw': payload = [...hexToBytes(String(opts.hex || '').replace(/[^0-9a-f]/gi, ''))]; if (!payload.length) throw new Error('raw probe needs opts.hex'); break;
       default: throw new Error(`unknown probe ${name}`);
     }
     this.#stopDynamic();

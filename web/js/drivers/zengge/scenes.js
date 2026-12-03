@@ -13,8 +13,15 @@
 //
 // scenePreview(id) draws the same steps with the measured models in models.js on its own
 // deterministic clock.
+//
+// Every scene also has a "Live" style (the default): a procedural animation from live.js that
+// the app renders and streams to the bar frame by frame (the driver's streamer, not this engine).
+// The app has to stay open for it; the on-bar styles keep running with the app closed.
 import { TRANSITION, zonesForBar } from './protocol.js';
 import { effectModel, musicModel, settledModel, zonesModel, mulberry32 } from './models.js';
+import { DAY_KEYS, dayColor, hasLive, createLive, sceneClock } from './live.js';
+
+export { DAY_KEYS, dayColor };
 
 const STATIC = TRANSITION.STATIC, RUN = TRANSITION.RUNNING, STROBE = TRANSITION.STROBE;
 const BRIDGE_MS = 120;
@@ -65,19 +72,6 @@ const clockMul = s => 0.5 + clamp(s, 1, 100) / 100;            // 50 → 1
 const stepSpeed = (base, s) => clamp(Math.round(base * speedMul(s)), 1, 100);
 
 // ---------- day cycle ----------
-export const DAY_KEYS = [
-  [0.0, '#ff2200'], [2.0, '#ff4a00'], [3.5, '#ffa000'], [4.5, '#c8e040'], [5.3, '#70e0b0'],
-  [6.0, '#78c4ff'], [8.5, '#a8d8ff'], [10.5, '#dcefff'], [12.0, '#ffffff'], [14.5, '#fff3d6'],
-  [16.5, '#ffe08a'], [18.5, '#ffb030'], [20.0, '#ff6a10'], [21.5, '#ff3000'], [24.0, '#ff2200'],
-].map(([h, c]) => [h, hex(c)]);
-export function dayColor(hour) {
-  hour = ((hour % 24) + 24) % 24;
-  for (let i = 0; i < DAY_KEYS.length - 1; i++) {
-    const [h0, c0] = DAY_KEYS[i], [h1, c1] = DAY_KEYS[i + 1];
-    if (hour >= h0 && hour <= h1) return mix(c0, c1, smooth((hour - h0) / (h1 - h0)));
-  }
-  return DAY_KEYS[0][1];
-}
 /** Palette for a moment of the day: the current colour flowing into the next 1.5 hours'. */
 export function dayPalette(hour, n) {
   const a = dayColor(hour), b = dayColor(hour + 1.5), c = scale(mix(a, b, 0.5), 0.8);
@@ -173,6 +167,11 @@ const one = step => ({ ...step, dur: FOREVER, w: 1 });
 const amberRow = n => Array.from({ length: n }, (_, i) => {
   const h = loopNoise(i / n * 6, 6, 11) * 0.7 + loopNoise(i / n * 17, 17, 12) * 0.3;
   return mix([255, 50, 0], [255, 115, 8], h);
+});
+
+const starRow = n => Array.from({ length: n }, (_, i) => {
+  const star = hash(i * 3.7 + 21) > 0.82;
+  return star ? [200, 210, 255] : [0, 4, 40];
 });
 
 const DEFS = [
@@ -281,15 +280,49 @@ const DEFS = [
       { id: 'bands', label: '7-colour bands', step: FX(10, 45, 1) },
     ],
   },
-].map(d => ({ ...d, steps: [one(d.styles[0].step)] }));
+  {
+    id: 'rain', name: 'Rain', blurb: 'Cool blue drops streaking and splashing.', base: '#0030a0',
+    swatch: ['#000a30', '#2060ff', '#80b0ff'],
+    styles: [
+      { id: 'drizzle', label: 'Drizzle', step: Z(['#000a30', '#000a30', '#2060ff', '#80b0ff', '#000a30', '#000a30', '#000a30', '#1040c0', '#000a30'], RUN, 30, 1, 1, '', 0) },
+    ],
+  },
+  {
+    id: 'lava', name: 'Lava lamp', blurb: 'Big soft blobs of red, orange and magenta merging slowly.', base: '#ff2000',
+    swatch: ['#ff0800', '#ff3800', '#e00070', '#300008'],
+    styles: [
+      { id: 'flow', label: 'Slow flow', step: Z(['#ff0800', '#ff3800', '#300008', '#e00070', '#ff1000', '#300008'], RUN, 8, 1, 1, '', 1) },
+    ],
+  },
+  {
+    id: 'stars', name: 'Starry night', blurb: 'Deep navy sky with twinkling stars and the odd shooting star.', base: '#000828',
+    swatch: ['#000828', '#c8d2ff', '#ffd090'],
+    styles: [
+      { id: 'twinkle', label: 'Twinkle', step: Z(starRow, SPARKLE, 20, 1) },
+    ],
+  },
+].map(d => {
+  // Live style first (the default); the existing styles run on the bar by themselves.
+  const onBar = d.styles.map(st => ({ ...st, note: st.note && !/by itself/.test(st.note) ? st.note : 'On bar (works with the app closed)' }));
+  const styles = hasLive(d.id) ? [{ id: 'live', label: 'Live', note: 'Streamed from this app — keep it open', live: true }, ...onBar] : onBar;
+  return { ...d, styles, steps: [one(onBar[0].step)] };
+});
 
 /** Steps for a scene in a given style (default: the first). */
 function stepsFor(def, style) {
-  const st = def.styles.find(x => x.id === style) || def.styles[0];
+  const st = def.styles.find(x => x.id === style && !x.live) || def.styles.find(x => !x.live);
   return [one(st.step)];
 }
+/** The style a mode actually plays (default = the scene's first style). */
+export function styleOf(id, style) {
+  const def = DEFS.find(s => s.id === id);
+  if (!def) return null;
+  return def.styles.find(x => x.id === style) || def.styles[0];
+}
+/** True when this scene + style is streamed from the app (live.js) rather than run by the bar. */
+export const isLiveStyle = (id, style) => !!styleOf(id, style)?.live;
 
-export const SCENES = DEFS.map(({ id, name, blurb, swatch, styles }) => ({ id, name, blurb, swatch, styles: styles.map(({ id: sid, label, note }) => ({ id: sid, label, note })) }));
+export const SCENES = DEFS.map(({ id, name, blurb, swatch, styles }) => ({ id, name, blurb, swatch, styles: styles.map(({ id: sid, label, note, live }) => ({ id: sid, label, note, live: !!live })) }));
 export const sceneById = id => SCENES.find(s => s.id === id);
 const defById = id => DEFS.find(s => s.id === id);
 
@@ -474,8 +507,24 @@ function stepModel(s, e, n, speed, c) {
   }
 }
 
+/** Frame rate the bar actually shows streamed frames at: the preview steps and holds at it. */
+export const LIVE_PREVIEW_FPS = 10;
+
+/** Live style preview: the exact generator and clock the streamer uses, stepped at ~10 fps. */
+function livePreview(id, n, speed, audio) {
+  const gen = createLive(id, { n, audio });
+  const frame = new Float32Array(n * 3);
+  let last = NaN;
+  return (t, out) => {
+    const q = Math.floor(t * LIVE_PREVIEW_FPS) / LIVE_PREVIEW_FPS;
+    if (q !== last) { last = q; gen(sceneClock(id, q, speed), frame); }
+    out.set(frame);
+  };
+}
+
 /** (t seconds, out Float32Array(n*3)) → void, linear 0..1 at full brightness. Deterministic. */
-export function scenePreview(id, { n = 73, speed = 50, style } = {}) {
+export function scenePreview(id, { n = 73, speed = 50, style, audio = null } = {}) {
+  if (isLiveStyle(id, style)) return livePreview(id, n, speed, audio);
   const base = defById(id) || DEFS[0];
   const def = { ...base, steps: stepsFor(base, style) };
   const rnd = mulberry32(strHash(def.id));

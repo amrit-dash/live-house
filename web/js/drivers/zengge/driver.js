@@ -1,14 +1,45 @@
 // ZenggeBar: device driver for the ZENGGE LEDnetWF "Symphony" bar.
 // Holds the desired state ({ on, brightness, mode }) and keeps the bar in step with it:
 // latest-wins, at most one resend per 150 ms, power-on guard, scene engine, app-mic volume feed.
-import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply } from './protocol.js';
+import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
-import { createSceneEngine } from './scenes.js';
+import { createSceneEngine, isLiveStyle } from './scenes.js';
+import { createLive, sceneClock } from './live.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
 
 const THROTTLE_MS = 150;
 const LOG_MAX = 200;
 const DEFAULT_PIXELS = 73;
+/** Live scenes: never more than 20 frames/s (the bar applies ~10/s; faster sends just queue). */
+const LIVE_MIN_FRAME_MS = 50;
+const LIVE_REPORT_MS = 10000;
+
+/**
+ * Sleep that keeps its pace in a hidden tab: page timers get throttled to ≥1 s there, a
+ * dedicated worker's timers don't. Falls back to setTimeout (the Mac app's WKWebView keeps
+ * page timers running in the background anyway).
+ */
+let tickWorker, tickSeq = 0;
+const tickWaits = new Map();
+function sleep(ms) {
+  if (tickWorker === undefined) {
+    tickWorker = null;
+    try {
+      const src = 'onmessage = e => setTimeout(() => postMessage(e.data[0]), e.data[1]);';
+      const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      w.onmessage = e => { const r = tickWaits.get(e.data); tickWaits.delete(e.data); r?.(); };
+      w.onerror = () => { tickWorker = null; for (const r of tickWaits.values()) r(); tickWaits.clear(); };
+      tickWorker = w;
+    } catch { tickWorker = null; }
+  }
+  return new Promise(resolve => {
+    if (!tickWorker) { setTimeout(resolve, ms); return; }
+    const id = ++tickSeq;
+    tickWaits.set(id, resolve);
+    tickWorker.postMessage([id, ms]);
+  });
+}
+const nowMs = () => (globalThis.performance ? performance.now() : Date.now());
 
 const clone = o => (o == null ? o : JSON.parse(JSON.stringify(o)));
 const keyOf = m => JSON.stringify(m ?? null);
@@ -87,6 +118,7 @@ export class ZenggeBar extends EventTarget {
   #adopted = false;      // bar state was considered for adoption on this instance's first connect
   #idleTimer = null;
   #barReplies = 0;       // count of 81 replies, to wait for a fresh one after connecting
+  #stream = null;        // live scene streamer { id, speed, b, gen, buf, frames, dropped, ... } or null
 
   constructor(record) {
     super();
@@ -127,6 +159,8 @@ export class ZenggeBar extends EventTarget {
   }
 
   get name() { return this.record.name; }
+  /** Live scene being streamed: { id, fps } or null. */
+  get streaming() { const s = this.#stream; return s && !s.stopped ? { id: s.id, fps: s.fps } : null; }
   get connected() { return this.status === 'connected'; }
 
   // ---------------- connection ----------------
@@ -282,7 +316,19 @@ export class ZenggeBar extends EventTarget {
 
     if (!m) { this.#stopDynamic(); this.#sent = target; return; }
 
+    if (m.kind === 'scene' && isLiveStyle(m.id, m.style)) {
+      // Live: the app renders every frame and streams it (keeps running until the mode changes).
+      this.#stopFeed();
+      this.#engine.stop();
+      const s = this.#stream;
+      if (s && !s.stopped && s.id === m.id && s.n === this.pixels) { s.speed = m.speed ?? 50; s.b = b; }
+      else this.#startStream(m, b);
+      this.#sent = target;
+      return;
+    }
+
     if (m.kind === 'scene') {
+      this.#stopStream();
       const live = this.#engine.current;
       const running = pm?.kind === 'scene' && pm.id === m.id && (pm.style ?? null) === (m.style ?? null) && (live === m.id || live?.id === m.id);
       this.#stopFeed();
@@ -298,6 +344,7 @@ export class ZenggeBar extends EventTarget {
 
     if (isAppMusic(m)) {
       // Slider-only changes resend 73 but never restart the feed.
+      this.#stopStream();
       this.#engine.stop();
       if (typeof m.sensitivity === 'number') audio.sensitivity = m.sensitivity;
       if (!sameMode || bChanged || !this.#feed.running) await this.#send(this.#musicPayload(m, b));
@@ -380,7 +427,72 @@ export class ZenggeBar extends EventTarget {
     this.#log('info', `app mic: stopped after ${this.volumeSent} volume packets`);
   }
 
+  // ---------------- live scene streamer ----------------
+  // Renders the live generator and sends each frame as a static 59 (LED order, not mirrored:
+  // zonesForBar only reverses running water). Paced by the bar: the next frame is rendered as
+  // soon as the previous write completes, at most every LIVE_MIN_FRAME_MS, latest-wins slot.
+
+  #startStream(m, b) {
+    this.#stopStream();
+    if (!this.connected) return;
+    const n = this.pixels;
+    const s = {
+      id: m.id, speed: m.speed ?? 50, b, n, gen: createLive(m.id, { n, audio }), buf: new Float32Array(n * 3),
+      frames: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false,
+    };
+    this.#stream = s;
+    this.#link.pollPaused = true;
+    this.#log('info', `live ${m.id}: streaming frames (≤ ${Math.round(1000 / LIVE_MIN_FRAME_MS)} fps)`);
+    this.#streamLoop(s);
+  }
+
+  async #streamLoop(s) {
+    let mark = nowMs(), markFrames = 0;
+    while (!s.stopped && this.#link.connected) {
+      const start = nowMs();
+      try { s.gen(sceneClock(s.id, start / 1000, s.speed), s.buf); }
+      catch (err) { this.#log('err', `live ${s.id}: ${err.message}`); break; }
+      const payload = cmd.zones(zonesForBar(this.#liveBytes(s.buf, s.b, s.n), TRANSITION.STATIC), TRANSITION.STATIC, 0, 0);
+      let ok;
+      try { ok = await this.#link.sendLatest('frame', payload); }
+      catch { break; }
+      if (s.stopped) break;
+      if (ok) s.frames++; else s.dropped++;
+      const t = nowMs();
+      if (t - mark >= LIVE_REPORT_MS) {
+        s.fps = Math.round(((s.frames - markFrames) * 1000 / (t - mark)) * 10) / 10;
+        this.#log('info', `live ${s.id}: ${s.fps} fps (${s.frames} frames sent, ${s.dropped} replaced)`);
+        mark = t; markFrames = s.frames;
+      }
+      const wait = LIVE_MIN_FRAME_MS - (t - start);
+      if (wait > 1) await sleep(wait);
+    }
+    if (this.#stream === s && !s.stopped) this.#stopStream();
+  }
+
+  #stopStream() {
+    const s = this.#stream;
+    if (!s) return;
+    s.stopped = true;
+    this.#stream = null;
+    if (!this.#feed.running) this.#link.pollPaused = false;
+    const secs = (nowMs() - s.since) / 1000;
+    this.#log('info', `live ${s.id}: stopped after ${s.frames} frames (${secs > 0 ? (s.frames / secs).toFixed(1) : 0} fps average)`);
+  }
+
+  /** Linear 0..1 frame -> bytes at brightness b: × (b/100)^2.2, lit channels stay ≥ 1. */
+  #liveBytes(buf, b, n) {
+    const k = Math.pow(clampInt(b, 1, 100) / 100, 2.2), out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const o = i * 3, c = [0, 0, 0];
+      for (let j = 0; j < 3; j++) { const v = buf[o + j] * 255; c[j] = v < 0.5 ? 0 : Math.max(1, Math.min(255, Math.round(v * k))); }
+      out[i] = c;
+    }
+    return out;
+  }
+
   #stopDynamic() {
+    this.#stopStream();
     this.#stopFeed();
     try { this.#engine.stop(); } catch { /* ignore */ }
   }
@@ -474,7 +586,7 @@ export class ZenggeBar extends EventTarget {
     this.#idleTimer = setTimeout(() => {
       if (!this.connected) return;
       // Something is actively streaming from this device: not idle.
-      if (this.#feed.running || this.#engine.current) { this.#touch(); return; }
+      if (this.#feed.running || this.#engine.current || this.#stream) { this.#touch(); return; }
       this.#log('info', `idle for ${min} min: disconnecting so others can use the bar`);
       this.disconnect();
     }, min * 60000);

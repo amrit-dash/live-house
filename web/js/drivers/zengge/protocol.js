@@ -33,9 +33,9 @@ export function framePacket(seq, payload, family = FAMILY_NO_REPLY) {
  * TOTAL counts payload + checksum, as in single packets.
  */
 export const MAX_WRITE = 197;
-export function framePackets(seq, payload, family = FAMILY_NO_REPLY) {
+export function framePackets(seq, payload, family = FAMILY_NO_REPLY, maxWrite = MAX_WRITE) {
   const single = framePacket(seq, payload, family);
-  if (single.length <= MAX_WRITE) return [single];
+  if (single.length <= maxWrite) return [single];
   const p = withChecksum(payload);
   const FIRST = 180, NEXT = 190;
   const chunks = [p.slice(0, FIRST)];

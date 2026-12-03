@@ -1,6 +1,6 @@
 // Offline cache so the installed app opens without a network connection.
 // Network first for pages/scripts/styles (edits show up straight away), cache as fallback.
-const CACHE = 'live-house-v20';
+const CACHE = 'live-house-v21';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'favicon.ico', 'icons/apple-touch-icon.png', 'icons/maskable-512.png', 'icons/favicon-32.png',
   'js/main.js', 'js/core/store.js', 'js/core/audio.js', 'js/core/render.js',

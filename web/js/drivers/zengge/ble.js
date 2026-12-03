@@ -263,7 +263,17 @@ export class ZenggeLink extends EventTarget {
 
   // ---------- writing ----------
 
-  #frame(payload, family) { return framePackets(++this.#seq, payload, family); }
+  /**
+   * Largest single write. Web Bluetooth can't read the MTU, so browsers stay at 197 bytes (two-part
+   * frames). A native host (the Mac app) can report its real write size via
+   * globalThis.LiveHouseNative.maxWrite(); the ZENGGE app itself sends up to min(MTU, 255) in one write,
+   * so a 237-byte per-LED frame then goes out in ONE write — about twice the frame rate.
+   */
+  get maxWrite() {
+    const v = Number(globalThis.LiveHouseNative?.maxWrite?.());
+    return Number.isFinite(v) && v >= 20 ? Math.min(255, Math.floor(v)) : MAX_WRITE;
+  }
+  #frame(payload, family) { return framePackets(++this.#seq, payload, family, this.maxWrite); }
 
   /** Queue a payload (without checksum). Resolves once every fragment is written. */
   send(payload, family = FAMILY_NO_REPLY) {

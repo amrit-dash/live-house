@@ -12,7 +12,9 @@ const THROTTLE_MS = 150;
 const LOG_MAX = 200;
 const DEFAULT_PIXELS = 73;
 /** Live scenes: one steady frame clock (the bar applies ~7-18 frames/s; ticks that find a write in flight are skipped). */
-const LIVE_FPS = 16;
+// Live-scene frame rate: 16 fps when a frame needs two writes (browsers); 30 when the host can send a
+// whole 237-byte frame in one write (see ble.js maxWrite). LiveHouseNative.liveFps() can override.
+const liveFps = link => Number(globalThis.LiveHouseNative?.liveFps?.()) || (link.maxWrite >= 237 ? 30 : 16);
 const LIVE_REPORT_MS = 10000;
 
 /**
@@ -429,7 +431,7 @@ export class ZenggeBar extends EventTarget {
   }
 
   // ---------------- live scene streamer ----------------
-  // Even pacing: one fixed clock ticks at LIVE_FPS; each tick renders the frame for that send
+  // Even pacing: one fixed clock ticks at liveFps(); each tick renders the frame for that send
   // time (generator + smoothing pipeline from live.js), quantises it with ±1 hysteresis and
   // sends it as a static 59 (LED order, not mirrored: zonesForBar only reverses running water)
   // through the latest-wins 'frame' slot. A tick that finds the previous write still in flight
@@ -446,7 +448,7 @@ export class ZenggeBar extends EventTarget {
     };
     this.#stream = s;
     this.#link.pollPaused = true;
-    this.#log('info', `live ${m.id}: streaming at ${LIVE_FPS} fps`);
+    this.#log('info', `live ${m.id}: streaming at ${liveFps(this.#link)} fps (max write ${this.#link.maxWrite} bytes)`);
     this.#streamLoop(s);
   }
 
@@ -465,7 +467,7 @@ export class ZenggeBar extends EventTarget {
   }
 
   async #streamLoop(s) {
-    const period = 1000 / LIVE_FPS;
+    const period = 1000 / liveFps(this.#link);
     let next = nowMs(), mark = next, markFrames = 0;
     while (!s.stopped && this.#link.connected) {
       const at = nowMs();

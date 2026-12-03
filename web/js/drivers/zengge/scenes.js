@@ -87,9 +87,10 @@ export function dayPalette(hour, n) {
 // ---------- palettes (functions of n, LED order) ----------
 const fireRow = n => Array.from({ length: n }, (_, i) => {
   const h = clamp01(loopNoise(i / n * 9, 9, 1) * 0.7 + loopNoise(i / n * 23, 23, 2) * 0.4 - 0.05);
-  return h < 0.35 ? mix([0x60, 0, 0], [255, 40, 0], h / 0.35)
-    : h < 0.75 ? mix([255, 40, 0], [255, 140, 0], (h - 0.35) / 0.4)
-      : mix([255, 140, 0], [255, 220, 90], (h - 0.75) / 0.25);
+  // Fire on WS2812 LEDs: deep red to orange; green stays low (green above ~90 reads as yellow-white).
+  return h < 0.4 ? mix([110, 0, 0], [255, 22, 0], h / 0.4)
+    : h < 0.8 ? mix([255, 22, 0], [255, 60, 0], (h - 0.4) / 0.4)
+      : mix([255, 60, 0], [255, 95, 0], (h - 0.8) / 0.2);
 });
 const forestRow = n => Array.from({ length: n }, (_, i) => {
   const leaf = loopNoise(i / n * 7, 7, 3), sun = Math.pow(loopNoise(i / n * 4, 4, 4), 3);
@@ -171,16 +172,16 @@ const FOREVER = [86400, 86400];          // one step per scene: never re-entered
 const one = step => ({ ...step, dur: FOREVER, w: 1 });
 const amberRow = n => Array.from({ length: n }, (_, i) => {
   const h = loopNoise(i / n * 6, 6, 11) * 0.7 + loopNoise(i / n * 17, 17, 12) * 0.3;
-  return mix([255, 70, 0], [255, 170, 40], h);
+  return mix([255, 50, 0], [255, 115, 8], h);
 });
 
 const DEFS = [
   {
     id: 'fire', name: 'Fire', blurb: 'Warm embers flickering across the whole bar.', base: '#ff3000',
-    swatch: ['#ff2000', '#ff7000', '#ffc000', '#ffe080'],
+    swatch: ['#6e0000', '#ff1600', '#ff3c00', '#ff5f00'],
     styles: [
       { id: 'embers', label: 'Embers', note: 'Runs on the bar by itself', step: Z(fireRow, SPARKLE, 72, 1) },
-      { id: 'flames', label: 'Rising flames', note: 'Keep the app open: it drives the flames', step: MV(28, '#ffd040', '#ff3000', flames(), 1) },
+      { id: 'flames', label: 'Rising flames', note: 'Keep the app open: it drives the flames', step: MV(28, '#ff6a00', '#ff1800', flames(), 1) },
       { id: 'rolling', label: 'Rolling fire', note: 'Runs on the bar by itself', step: Z(fireRow, RUN, 38, 1, 1, '', 0) },
     ],
   },

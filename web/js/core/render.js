@@ -277,7 +277,10 @@ export class BarRenderer {
 }
 
 // ---------- thumbnails ----------
-let thumbStrip = null, thumbCtx = null, thumbImg = null;
+// One n×1 scratch strip PER thumbnail canvas. WebKit (Safari, the Mac app's WKWebView) defers
+// drawImage from a canvas, so a single shared strip got overwritten by the next tile before it was
+// drawn and every tile showed its neighbour's animation.
+const strips = new WeakMap();
 
 /** Cheap static strip for cards: smooth diffused colours in a rounded pill. */
 export function drawThumb(canvas, frame, flip = false) {
@@ -288,9 +291,13 @@ export function drawThumb(canvas, frame, flip = false) {
   const w = Math.max(1, Math.round((r.width || canvas.width / dpr) * dpr)), h = Math.max(1, Math.round((r.height || canvas.height / dpr) * dpr));
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
-  if (!thumbStrip || thumbStrip.width !== n) {
-    thumbStrip = mkCanvas(n, 1); thumbCtx = thumbStrip.getContext('2d'); thumbImg = thumbCtx.createImageData(n, 1);
+  let st = strips.get(canvas);
+  if (!st || st.strip.width !== n) {
+    const strip = mkCanvas(n, 1), sctx = strip.getContext('2d');
+    st = { strip, sctx, img: sctx.createImageData(n, 1) };
+    strips.set(canvas, st);
   }
+  const { strip: thumbStrip, sctx: thumbCtx, img: thumbImg } = st;
   const d = thumbImg.data;
   for (let i = 0; i < n; i++) {
     const o = (flip ? n - 1 - i : i) * 4;

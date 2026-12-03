@@ -13,8 +13,13 @@
 
 const VARIATION = { key: 'variation', label: 'Colour variation', kind: 'slider', min: 0, max: 100, def: 50, hint: 'How far each flame, wave or blob wanders across the palette' };
 const DEPTH = { key: 'depth', label: 'Contrast', kind: 'slider', min: 0, max: 100, def: 50, hint: 'Low: even glow. High: deep darks, bright highlights' };
-const DRIFT = (def = 0) => ({ key: 'dir', label: 'Drift', kind: 'segmented', def, options: [{ id: 0, label: 'Toward LED 73' }, { id: 1, label: 'Toward LED 1' }] });
-const CHANGE = (label, def) => ({ key: 'change', label, kind: 'slider', min: 6, max: 60, def, unit: 's', hint: 'The bar keeps moving by itself; the app fades in a new variation this often' });
+// Motion of on-bar flow scenes (live.js flowCycle): the bar's running mode, steered by the app.
+const MOTION = (def, extra = []) => ({
+  key: 'motion', label: 'Motion', kind: 'segmented', def, main: true,
+  options: [{ id: 'sway', label: 'Sway' }, ...extra, { id: 'up', label: 'Flow to LED 73' }, { id: 'down', label: 'Flow to LED 1' }],
+});
+const SWAY = (def = 45) => ({ key: 'sway', label: 'Sway amount', kind: 'slider', min: 1, max: 100, def, hint: 'How far it rocks each way (Sway motion)' });
+const CHANGE = (label, def) => ({ key: 'change', label, kind: 'slider', min: 4, max: 60, def, unit: 's', hint: 'How long the shapes take to morph into new ones' });
 
 export const SCENE_PARAMS = {
   fire: {
@@ -25,8 +30,9 @@ export const SCENE_PARAMS = {
       { key: 'size', label: 'Flame size', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'heat', label: 'Flame height', kind: 'slider', min: 1, max: 100, def: 55, hint: 'How far up the palette the tongues reach' },
       { key: 'embers', label: 'Ember glow', kind: 'slider', min: 0, max: 100, def: 40 },
-      CHANGE('New flames every', 14),
-      DRIFT(0), VARIATION, DEPTH,
+      MOTION('sway'), SWAY(40),
+      CHANGE('Flames reshape over', 10),
+      VARIATION, DEPTH,
     ],
   },
   ocean: {
@@ -36,8 +42,10 @@ export const SCENE_PARAMS = {
       { key: 'waves', label: 'Waves', kind: 'slider', min: 1, max: 8, def: 4, main: true },
       { key: 'length', label: 'Wave length', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'foam', label: 'Foam', kind: 'slider', min: 0, max: 100, def: 35 },
-      CHANGE('Waves change every', 20),
-      DRIFT(1), VARIATION, DEPTH,
+      MOTION('tide', [{ id: 'tide', label: 'Roll in and back' }]), SWAY(60),
+      { key: 'dir', label: 'Waves roll toward', kind: 'segmented', def: 1, options: [{ id: 0, label: 'LED 73' }, { id: 1, label: 'LED 1' }], hint: 'For Roll in and back' },
+      CHANGE('Waves reshape over', 16),
+      VARIATION, DEPTH,
     ],
   },
   aurora: {
@@ -46,8 +54,9 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'curtains', label: 'Curtains', kind: 'slider', min: 1, max: 5, def: 2, main: true },
       { key: 'shimmer', label: 'Coloured edges', kind: 'slider', min: 0, max: 100, def: 55, main: true },
-      CHANGE('Curtains change every', 24),
-      DRIFT(0), VARIATION, DEPTH,
+      MOTION('sway'), SWAY(70),
+      CHANGE('Curtains reshape over', 24),
+      VARIATION, DEPTH,
     ],
   },
   rainbow: {
@@ -55,7 +64,7 @@ export const SCENE_PARAMS = {
     cyclic: true,
     controls: [
       { key: 'bands', label: 'Repeats', kind: 'slider', min: 1, max: 4, def: 1, main: true },
-      DRIFT(0), DEPTH,
+      MOTION('up'), SWAY(80), DEPTH,
     ],
   },
   lava: {
@@ -64,8 +73,9 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'blobs', label: 'Blobs', kind: 'slider', min: 2, max: 10, def: 5, main: true },
       { key: 'size', label: 'Blob size', kind: 'slider', min: 1, max: 100, def: 50, main: true },
-      CHANGE('Blobs change every', 22),
-      DRIFT(1), VARIATION, DEPTH,
+      MOTION('sway'), SWAY(55),
+      CHANGE('Blobs reshape over', 22),
+      VARIATION, DEPTH,
     ],
   },
   forest: {
@@ -74,8 +84,9 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'beams', label: 'Sunbeams', kind: 'slider', min: 0, max: 8, def: 4, main: true },
       { key: 'leaves', label: 'Leaf density', kind: 'slider', min: 1, max: 100, def: 50, main: true },
-      CHANGE('Light changes every', 26),
-      DRIFT(0), VARIATION, DEPTH,
+      MOTION('sway'), SWAY(30),
+      CHANGE('Light shifts over', 20),
+      VARIATION, DEPTH,
     ],
   },
   stars: {
@@ -84,7 +95,7 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'density', label: 'Stars', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'twinkle', label: 'Twinkle speed', kind: 'slider', min: 1, max: 100, def: 40, main: true },
-      CHANGE('Stars change every', 30),
+      CHANGE('Stars change over', 30),
       VARIATION, DEPTH,
     ],
   },

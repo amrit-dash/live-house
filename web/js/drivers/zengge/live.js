@@ -736,7 +736,7 @@ const V = p => (p.variation ?? 50) / 50;          // 0..2, 1 = as designed
 
 function fireTex(seed, n, e, out, p) {
   const heat = new Float32Array(n), v = V(p);
-  const ember = 0.03 + 0.3 * (p.embers / 100), hk = 0.3 + (p.heat / 100), sz = 0.45 + 1.1 * (p.size / 100);
+  const ember = 0.03 + 0.3 * (p.embers / 100), hk = 0.2 + 0.8 * (p.heat / 100), sz = 0.45 + 1.1 * (p.size / 100);
   for (let i = 0; i < n; i++) heat[i] = ember * (0.6 + 0.8 * ringNoise(seed, i, n, e, 1));
   const T = Math.max(1, Math.round(p.flames * n / 73));
   for (let j = 0; j < T; j++) {
@@ -835,29 +835,56 @@ function starsTex(seed, n, e, out, p) {
 }
 
 export const FLOW = {
-  fire: { mode: 2, v50: 7, paint: fireTex },
+  fire: { mode: 2, v50: 6, paint: fireTex },
   ocean: { mode: 2, v50: 5.5, paint: oceanTex },
-  aurora: { mode: 2, v50: 5, paint: auroraTex },
+  aurora: { mode: 2, v50: 3.3, paint: auroraTex },
   rainbow: { mode: 2, v50: 6, paint: rainbowTex },
-  lava: { mode: 2, v50: 5, paint: lavaTex },
-  forest: { mode: 2, v50: 5, paint: forestTex },
+  lava: { mode: 2, v50: 3.3, paint: lavaTex },
+  forest: { mode: 2, v50: 3.3, paint: forestTex },
   stars: { mode: 6, v50: 0, paint: starsTex },
 };
 export const isFlow = id => Object.prototype.hasOwnProperty.call(FLOW, id);
-/** Seconds the epoch cross-fade takes (sent as FLOW_FADE_STEPS repaints). */
-export const FLOW_FADE_S = 2.4, FLOW_FADE_STEPS = 6;
-/** Repaint period (s) for a flow scene: p.change, 0 = never (rainbow). */
-export const flowPeriod = (id, p) => (id === 'rainbow' ? 0 : Math.max(FLOW_FADE_S + 1, +(p?.change) || 20));
+/** Seconds over which a flow texture evolves into its next variation (p.change). */
+export const flowPeriod = (id, p) => Math.max(4, +(p?.change) || 20);
 
-/** Bar parameters for a flow scene at a speed-slider value: { mode, speed byte, dir, v LEDs/s }. */
-export function flowStep(id, speed = 50, p = resolveParams(id)) {
-  const f = FLOW[id], dir = p?.dir ? 1 : 0;
-  if (f.mode !== 2) return { mode: f.mode, speed: Math.round(5 + 0.75 * (p?.twinkle ?? 40)), dir: 0, v: 0 };
-  const want = f.v50 * speedK(speed);
-  let best = 1, err = Infinity;
-  for (let b = 1; b <= 100; b++) { const e = Math.abs(Math.log(runSpeed(b) / want)); if (e < err) { err = e; best = b; } }
-  return { mode: 2, speed: best, dir, v: runSpeed(best) };
+// ---- motion scripts ----
+// A flow scene's motion is a repeating script of segments { dir: +1 toward LED N / -1 / 0,
+// byte: 59 speed byte, steps: whole LEDs } (or { dir: 0, hold: s } for twinkly). Each segment
+// is one 59 send; the texture is rotated to where the previous segments left it, and a segment
+// lasts (steps + 0.5) / v so the bar has made exactly `steps` steps when the next send lands
+// (±half a step of timing slack). Speed bytes come only from the measured table, so the step
+// counts are right. Sway = there and back with a slower last step at each end (eases the turn);
+// tide = roll in fast, wash back slower; one-way = classic scroll in 4 s chunks.
+const RUN_BYTES = [1, 25, 30, 50, 75, 80, 100];
+function pickByte(v) {
+  let best = 50, err = Infinity;
+  for (const b of RUN_BYTES) { const e = Math.abs(Math.log(runSpeed(b) / v)); if (e < err) { err = e; best = b; } }
+  return best;
 }
+export function flowCycle(id, p, speed = 50, c = 0, seed = liveSeed(id)) {
+  const f = FLOW[id];
+  if (f.mode !== 2) return [{ dir: 0, byte: Math.round(5 + 0.75 * (p?.twinkle ?? 40)), steps: 0, hold: 4 }];
+  const v = f.v50 * speedK(speed), fast = pickByte(v), slow = pickByte(v / 2.2);
+  const motion = p?.motion || 'sway';
+  if (motion === 'up' || motion === 'down') {
+    const dir = motion === 'up' ? 1 : -1;
+    return [{ dir, byte: fast, steps: Math.max(2, Math.round(runSpeed(fast) * 4)) }];
+  }
+  if (motion === 'tide') {
+    const inn = Math.max(3, Math.round(runSpeed(fast) * (2.2 + 1.6 * rand(seed, c, 41))));
+    const back = Math.max(1, Math.round(inn * (0.45 + 0.25 * rand(seed, c, 42))));
+    const d = (p?.dir ? -1 : 1);
+    return [{ dir: d, byte: fast, steps: inn - 1 }, { dir: d, byte: slow, steps: 1 }, { dir: -d, byte: slow, steps: back }];
+  }
+  // sway: amplitude from p.sway (0-100), varied a little per cycle; symmetric, so no net drift
+  const amt = (p?.sway ?? 45) / 100;
+  const A = Math.max(1, Math.round((1 + 7 * amt) * (0.75 + 0.5 * rand(seed, c, 43))));
+  const half = d => (A >= 3 ? [{ dir: d, byte: fast, steps: A - 1 }, { dir: d, byte: slow, steps: 1 }] : [{ dir: d, byte: slow, steps: A }]);
+  const d0 = c % 2 ? -1 : 1;
+  return [...half(d0), ...half(-d0)];
+}
+/** Segment length in seconds. */
+export const segSeconds = seg => (seg.steps ? (seg.steps + 0.5) / runSpeed(seg.byte) : seg.hold || 4);
 
 /**
  * Texture for epoch position x (real): integer x = that epoch's texture; the fractional part
@@ -887,14 +914,6 @@ export function flowTexture(id, x, { n = 73, seed = liveSeed(id), p = resolvePar
   clampOut(out);
   applyDepth(out, p?.depth);
   return out;
-}
-
-/** Epoch position at time t (s) for a repaint period R: holds, then fades in steps. */
-export function flowEpoch(id, t, p) {
-  const R = flowPeriod(id, p);
-  if (!R) return 0;
-  const k = Math.floor(t / R), into = t - k * R, fade = R - FLOW_FADE_S;
-  return k + (into > fade ? Math.round(((into - fade) / FLOW_FADE_S) * FLOW_FADE_STEPS) / FLOW_FADE_STEPS : 0);
 }
 
 /** Rotate a texture (LED order) by pos LEDs in the bar's running direction. */
@@ -1008,16 +1027,27 @@ export function quantize(frame, b, out, prev = null) {
  * running speed (tScene already carries the speed slider), twinkly blanking for mode 6.
  */
 function createFlowPreview(id, opts = {}) {
-  const n = opts.n ?? 73, f = FLOW[id], seed = opts.seed ?? liveSeed(id), tex = new Float32Array(n * 3), p = opts.p;
-  const v = f.mode === 2 ? runSpeed(flowStep(id, 50, p).speed) : 0;
-  let lastX = NaN, lastP = '';
+  const n = opts.n ?? 73, f = FLOW[id], seed = opts.seed ?? liveSeed(id), tex = new Float32Array(n * 3), p = opts.p, speed = opts.speed ?? 50;
+  let lastX = NaN, lastP = '', st = null;
   return (tReal, tScene, out) => {
-    const x = flowEpoch(id, tScene, p), key = JSON.stringify(p);
+    const key = JSON.stringify(p) + speed;
+    if (!st || tReal < st.t0 || key !== lastP) st = { t0: tReal, c: 0, segs: flowCycle(id, p, speed, 0, seed), i: 0, pos: 0 };
+    // walk the same script the bar runs
+    for (let guard = 0; guard < 500; guard++) {
+      const seg = st.segs[st.i], d = segSeconds(seg);
+      if (tReal < st.t0 + d) break;
+      st.pos += seg.dir * seg.steps; st.t0 += d;
+      if (++st.i >= st.segs.length) { st.i = 0; st.segs = flowCycle(id, p, speed, ++st.c, seed); }
+    }
+    const seg = st.segs[st.i];
+    const x = Math.round((tReal / flowPeriod(id, p)) * 20) / 20;
     if (x !== lastX || key !== lastP) { flowTexture(id, x, { n, seed, p }, tex); lastX = x; lastP = key; }
-    if (f.mode === 2) flowRotate(tex, Math.floor(v * tScene), p.dir ? 1 : 0, n, out);
-    else {
+    if (f.mode === 2) {
+      const done = Math.min(seg.steps, Math.floor(runSpeed(seg.byte) * (tReal - st.t0)));
+      flowRotate(tex, st.pos + seg.dir * done, 0, n, out);
+    } else {
       out.set(tex);
-      const tick = Math.floor(tScene / zoneTickS(flowStep(id, 50, p).speed));
+      const tick = Math.floor(tReal / zoneTickS(seg.byte));
       for (let i = 0; i < n; i++) if (rand(seed, tick * 131 + i, 77) < 0.15) out[i * 3] = out[i * 3 + 1] = out[i * 3 + 2] = 0;
     }
   };

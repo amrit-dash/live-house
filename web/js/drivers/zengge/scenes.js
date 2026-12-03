@@ -514,7 +514,7 @@ export const LIVE_PREVIEW_FPS = 16;
 
 /** Live style preview: the exact generator, smoothing and clock the streamer uses. */
 function livePreview(id, n, speed, audio, params) {
-  const gen = createLiveStream(id, { n, audio, p: resolveParams(id, params) });
+  const gen = createLiveStream(id, { n, audio, p: resolveParams(id, params), speed });
   const frame = new Float32Array(n * 3);
   let last = NaN;
   return (t, out) => {

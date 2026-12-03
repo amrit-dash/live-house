@@ -18,6 +18,7 @@ const changed = () => app.dispatchEvent(new Event('change'));
 // The driver keeps desired state in record.state and may update record.ble.deviceId,
 // so we persist the store on its state/status events.
 const instances = new Map();   // id -> driver
+globalThis.__lhDrivers = instances;   // debugging hook (Mac app eval, devtools): driver per device id
 const busy = new Set();        // ids whose last connect failed because someone else holds the bar
 const lastReason = new Map();  // id -> last disconnect/failure reason from the driver
 

@@ -4,7 +4,8 @@
 import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine, isLiveStyle } from './scenes.js';
-import { createLiveStream, quantize, sceneClock, isFlow, flowStep, flowTexture, flowRotate, flowPeriod, FLOW, FLOW_FADE_S, FLOW_FADE_STEPS } from './live.js';
+import { createLiveStream, quantize, sceneClock, isFlow, flowCycle, segSeconds, flowTexture, flowRotate, flowPeriod, FLOW } from './live.js';
+import { runSpeed } from './catalog.js';
 import { resolveParams, assignParams } from './sceneparams.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
 import { buildTimersPacket, parseTimers, sameSlots } from './timers.js';
@@ -508,60 +509,57 @@ export class ZenggeBar extends EventTarget {
   }
 
   // ---------- flow scenes (live.js FLOW): the bar animates a painted texture itself ----------
-  // One 59 running-mode (or twinkly) send paints a seamless texture; the bar scrolls it on its
-  // own regular clock. Every refresh period the texture cross-fades to the next epoch over
-  // FLOW_FADE_STEPS sends, each rotated by how far the bar has scrolled since the previous send
-  // (a send restarts the scroll from the painted list), so motion continues without a jump.
+  // The scene's motion script (live.js flowCycle) is a list of segments - direction, speed
+  // byte, whole-LED step count. Each segment is one 59 running-mode send of the texture,
+  // rotated to where the previous segments left it, and lasts exactly long enough for the bar
+  // to make its steps, so sway / tide / scroll carry on without a jump. Every send also paints
+  // the texture a little further along its slow evolution (flowPeriod), so flames grow and
+  // shrink as they sway. A settings change cuts the current segment short and restarts.
   #startFlow(m, b) {
     const n = this.pixels;
     const s = {
-      id: m.id, flow: FLOW[m.id], speed: m.speed ?? 50, b, n, epoch: 0, pos: 0, sentAt: 0, v: 0, dir: 0,
+      id: m.id, flow: FLOW[m.id], speed: m.speed ?? 50, b, n, pos: 0, dirty: false,
       p: resolveParams(m.id, m.params), pKey: JSON.stringify(m.params || {}),
       tex: new Float32Array(n * 3), rot: new Float32Array(n * 3), bytes: new Uint8Array(n * 3),
-      frames: 0, skipped: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false, timer: null,
+      frames: 0, skipped: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false,
     };
     this.#stream = s;
-    const st = flowStep(m.id, s.speed, s.p);
-    this.#log('info', `live ${m.id}: on-bar flow (mode ${st.mode}, speed ${st.speed} = ${st.v.toFixed(1)} LEDs/s, new variation every ${flowPeriod(m.id, s.p) || 'never'} s)`);
-    this.#flowSend(s);
+    this.#log('info', `live ${m.id}: on-bar flow, motion ${s.p.motion || (s.flow.mode === 6 ? 'twinkle' : 'sway')}`);
     this.#flowLoop(s);
   }
 
-  #flowSend(s) {
+  #flowSend(s) { s.dirty = true; }   // settings / speed / brightness changed: restart the segment
+
+  #flowPaint(s, seg) {
     if (s.stopped || !this.connected) return;
-    const now = nowMs(), st = flowStep(s.id, s.speed, s.p), n = s.n;
-    // Where the bar's scroll is now, in texture coordinates (position counts toward LED N).
-    if (s.sentAt) s.pos = Math.round(s.pos + (s.dir ? -1 : 1) * s.v * (now - s.sentAt) / 1000) % n;
-    s.sentAt = now; s.v = st.v; s.dir = st.dir;
-    flowTexture(s.id, s.epoch, { n, p: s.p }, s.tex);
-    flowRotate(s.tex, st.mode === TRANSITION.RUNNING ? s.pos : 0, 0, n, s.rot);
+    const n = s.n, mode = s.flow.mode;
+    flowTexture(s.id, (nowMs() - s.since) / 1000 / flowPeriod(s.id, s.p), { n, p: s.p }, s.tex);
+    flowRotate(s.tex, mode === TRANSITION.RUNNING ? s.pos : 0, 0, n, s.rot);
     quantize(s.rot, s.b, s.bytes, null);
     const colors = new Array(n);
     for (let i = 0; i < n; i++) colors[i] = [s.bytes[i * 3], s.bytes[i * 3 + 1], s.bytes[i * 3 + 2]];
-    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, st.mode), st.mode, st.speed, st.dir)).then(
+    const dir = seg.dir < 0 ? 1 : 0;
+    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, mode), mode, seg.byte, dir)).then(
       ok => { if (ok) s.frames++; else s.dropped++; },
       () => { if (!s.stopped && this.#stream === s) this.#stopStream(); },
     );
   }
 
   async #flowLoop(s) {
-    const step = (FLOW_FADE_S * 1000) / FLOW_FADE_STEPS;
+    let c = 0;
     while (!s.stopped && this.#link.connected) {
-      // re-read every cycle: the "change every" setting can be edited while it runs
-      let waited = 0;
-      for (;;) {
-        const R = flowPeriod(s.id, s.p) * 1000;
-        if (s.stopped || (R && waited >= R - FLOW_FADE_S * 1000)) break;
-        await sleep(500); waited += 500;
+      const segs = flowCycle(s.id, s.p, s.speed, c++);
+      for (const seg of segs) {
+        if (s.stopped) return;
+        s.dirty = false;
+        this.#flowPaint(s, seg);
+        const dur = segSeconds(seg) * 1000, t0 = nowMs();
+        while (!s.stopped && !s.dirty && nowMs() - t0 < dur) await sleep(Math.min(100, Math.max(1, dur - (nowMs() - t0))));
+        let done = seg.steps;
+        if (s.dirty && seg.steps) done = Math.min(seg.steps, Math.max(0, Math.floor(runSpeed(seg.byte) * (nowMs() - t0) / 1000)));
+        s.pos = (((s.pos + seg.dir * done) % s.n) + s.n) % s.n;
+        if (s.dirty) break;   // new settings: start a fresh cycle from here
       }
-      if (s.stopped) break;
-      const base = Math.floor(s.epoch);
-      for (let k = 1; k <= FLOW_FADE_STEPS && !s.stopped; k++) {
-        s.epoch = base + k / FLOW_FADE_STEPS;
-        this.#flowSend(s);
-        await sleep(step);
-      }
-      s.epoch = base + 1;
     }
   }
 

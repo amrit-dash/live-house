@@ -19,7 +19,7 @@
 // The app has to stay open for it; the on-bar styles keep running with the app closed.
 import { TRANSITION, zonesForBar } from './protocol.js';
 import { effectModel, musicModel, settledModel, zonesModel, mulberry32 } from './models.js';
-import { DAY_KEYS, dayColor, hasLive, createLive, sceneClock } from './live.js';
+import { DAY_KEYS, dayColor, hasLive, createLiveStream, sceneClock } from './live.js';
 
 export { DAY_KEYS, dayColor };
 
@@ -507,17 +507,17 @@ function stepModel(s, e, n, speed, c) {
   }
 }
 
-/** Frame rate the bar actually shows streamed frames at: the preview steps and holds at it. */
-export const LIVE_PREVIEW_FPS = 10;
+/** The streamer's frame clock: the preview steps and holds at the same rate. */
+export const LIVE_PREVIEW_FPS = 16;
 
-/** Live style preview: the exact generator and clock the streamer uses, stepped at ~10 fps. */
+/** Live style preview: the exact generator, smoothing and clock the streamer uses. */
 function livePreview(id, n, speed, audio) {
-  const gen = createLive(id, { n, audio });
+  const gen = createLiveStream(id, { n, audio });
   const frame = new Float32Array(n * 3);
   let last = NaN;
   return (t, out) => {
     const q = Math.floor(t * LIVE_PREVIEW_FPS) / LIVE_PREVIEW_FPS;
-    if (q !== last) { last = q; gen(sceneClock(id, q, speed), frame); }
+    if (q !== last) { last = q; gen(q, sceneClock(id, q, speed), frame); }
     out.set(frame);
   };
 }

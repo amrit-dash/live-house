@@ -18,6 +18,7 @@ import { SCENES } from '../drivers/zengge/scenes.js';
 import { audio } from '../core/audio.js';
 import { store, save, modeKey, isFavourite, toggleFavourite, addScene, removeScene, exportShare, rooms, DEFAULT_ROOM } from '../core/store.js';
 import { describeMode, applyFavourite } from './home.js';
+import { scheduleCard } from './schedule.js';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const WIDE = matchMedia('(min-width: 1000px)');
@@ -1326,13 +1327,14 @@ export function render({ record, driver, ctx }) {
             h('button.btn', { type: 'button', onclick: needConn(async () => { const d = await driver.syncClock(); toast(`Bar clock set to ${d.toLocaleTimeString()}`); }) }, icon('clock', { size: 18 }), 'Sync clock'),
             h('button.btn', { type: 'button', onclick: () => { sh.close(); ctx.navigate('#/settings'); } }, icon('share', { size: 18 }), 'Share with flatmates'),
             driver.status === 'connected' ? h('button.btn', { type: 'button', onclick: () => { driver.disconnect(); sh.close(); } }, 'Disconnect') : null)),
+        group('Schedule', scheduleCard({ driver })),
         group('Hardware', strip.el,
           h('details.advanced',
             h('summary', 'Advanced'),
             h('div.stack',
               h('h3', 'Bar state'), stateBox,
               h('div.log-head', h('h3', 'Other bar settings'), h('button.btn.btn-small', { type: 'button', onclick: readExtras }, 'Read')),
-              h('p.hint', 'Power-on behaviour, remote pairing and timers are read-only here: their byte layouts aren’t fully known yet.'),
+              h('p.hint', 'Power-on behaviour and remote pairing are read-only here: their byte layouts aren’t fully known yet. Timers are raw here; edit them under Schedule.'),
               extrasBox,
               h('div.log-head', h('h3', 'Log'), h('button.btn.btn-small', { type: 'button', onclick: () => copyText(logBox.textContent) }, icon('copy', { size: 16 }), 'Copy')),
               logBox,

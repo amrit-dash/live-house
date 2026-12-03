@@ -111,7 +111,7 @@ export function dayColor(hour, into = [0, 0, 0]) {
 
 // ---------- scenes ----------
 const FIRE = pal([
-  [0.00, 0.03, 0.000, 0], [0.22, 0.26, 0.000, 0], [0.45, 0.80, 0.030, 0],
+  [0.00, 0.05, 0.000, 0], [0.22, 0.30, 0.000, 0], [0.45, 0.80, 0.000, 0],
   [0.65, 1.00, 0.110, 0], [0.82, 1.00, 0.220, 0], [1.00, 1.00, 0.330, 0.02],
 ]);
 
@@ -119,27 +119,27 @@ function fire(seed, { n }) {
   const heat = new Float32Array(n);
   let T = 0;
   const tongue = (age, k, lane) => {
-    const dur = 1.6 + 1.8 * ev(seed, lane, k, 0);
+    const dur = 2.2 + 2 * ev(seed, lane, k, 0);
     if (age >= dur) return;
     const a = age / dur;
     const c = ev(seed, lane, k, 1) * (n - 1) + (ev(seed, lane, k, 2) - 0.5) * 2.4 * age;
-    const peak = 0.45 + 0.45 * ev(seed, lane, k, 3), hwMax = 3 + 7 * ev(seed, lane, k, 4);
-    const env = sstep(0, 0.18, a) * (1 - sstep(0.5, 1, a));
-    const hw = 1.5 + (hwMax - 1.5) * sstep(0, 0.4, a);
-    const flick = 0.8 + 0.2 * vnoise(T * 2.2 + lane * 13.7 + k * 0.37, seed + 3);
+    const peak = 0.5 + 0.45 * ev(seed, lane, k, 3), hwMax = 3 + 6 * ev(seed, lane, k, 4);
+    const env = sstep(0, 0.25, a) * (1 - sstep(0.45, 1, a));
+    const hw = 1.5 + (hwMax - 1.5) * sstep(0, 0.45, a);           // tongue licks outward
+    const flick = 0.85 + 0.15 * vnoise(T * 1.6 + lane * 13.7 + k * 0.37, seed + 3);
     const lo = Math.max(0, Math.floor(c - hw * 1.3)), hi = Math.min(n - 1, Math.ceil(c + hw * 1.3));
     for (let i = lo; i <= hi; i++) {
-      const rag = 0.8 + 0.4 * vnoise2(i * 0.45, T * 1.6, seed + 5);
+      const rag = 0.85 + 0.3 * vnoise2(i * 0.35, T * 0.9, seed + 5);
       const d = Math.abs(i - c) / hw * rag;
       if (d < 1) { const p = 1 - d * d; heat[i] += env * peak * flick * p * p; }
     }
   };
   const spark = (age, k, lane) => {
-    const dur = 0.7;
+    const dur = 1.4;
     if (age >= dur) return;
     const dir = ev(seed, lane, k, 0) < 0.5 ? -1 : 1;
-    const c = ev(seed, lane, k, 1) * (n - 1) + dir * 3 * age;
-    const e = sstep(0, 0.08, age) * Math.exp(-age / 0.22);
+    const c = ev(seed, lane, k, 1) * (n - 1) + dir * 1.5 * age;
+    const e = sstep(0, 0.15, age) * Math.exp(-age / 0.45) * 0.8;
     for (let i = Math.max(0, Math.floor(c - 1)); i <= Math.min(n - 1, Math.ceil(c + 1)); i++) {
       const d = Math.abs(i - c);
       if (d < 1.5) heat[i] += 0.7 * e * (1 - d / 1.5);
@@ -148,10 +148,10 @@ function fire(seed, { n }) {
   return (t, out) => {
     T = t;
     for (let i = 0; i < n; i++) {
-      heat[i] = 0.1 + 0.17 * fbm2(i * 0.13, t * 0.35, seed) + 0.05 * vnoise2(i * 0.5, t * 1.1, seed + 9);
+      heat[i] = 0.17 + 0.14 * fbm2(i * 0.09, t * 0.25, seed);      // warm base glow
     }
-    for (let lane = 0; lane < 5; lane++) events(seed, lane, t, 1.1 + lane * 0.17, 0.7, 3.5, tongue);
-    events(seed, 9, t, 2.2, 0.55, 0.8, spark);
+    for (let lane = 0; lane < 4; lane++) events(seed, lane, t, 1.5 + lane * 0.23, 0.7, 4.3, tongue);
+    events(seed, 9, t, 3.1, 0.5, 1.5, spark);
     out.fill(0);
     for (let i = 0; i < n; i++) paletteInto(FIRE, Math.min(1, heat[i]), out, i);
     clampOut(out);
@@ -173,7 +173,7 @@ function candle(seed, { n }) {
       });
       const g = dips[j];
       lvl[j] = (0.8 + 0.22 * (vnoise(t * 0.55 + j * 9.1, seed) - 0.5) + 0.12 * (vnoise(t * 1.8 + j * 4.3, seed + 1) - 0.5))
-        * (1 - 0.5 * g) + g * 0.18 * (vnoise(t * 3.1 + j, seed + 2) - 0.5);
+        * (1 - 0.5 * g) + g * 0.18 * (vnoise(t * 1.8 + j, seed + 2) - 0.5);
       hw[j] = 4.5 + 1.6 * vnoise(t * 0.35 + j * 3.3, seed + 4) - 1.5 * g;
       cen[j] = pos[j] + 1.6 * (vnoise(t * 0.4 + j * 7.7, seed + 6) - 0.5);
     }
@@ -183,7 +183,7 @@ function candle(seed, { n }) {
       for (let j = 0; j < P; j++) { const q = (i - cen[j]) / hw[j]; I += lvl[j] / (1 + q * q * 1.6); }
       const w = sat(I);
       // edge: deep amber, core: warm gold (green kept below ~100)
-      add(out, i, (0.62 + 0.38 * w) * I + 0.015, (0.09 + 0.3 * w * w) * I + 0.003, 0.05 * w * w * I);
+      add(out, i, (0.62 + 0.38 * w) * I + 0.05, (0.09 + 0.3 * w * w) * I, 0.05 * w * w * I);
     }
     clampOut(out);
   };
@@ -193,7 +193,7 @@ function ocean(seed, { n }) {
   const L = new Float32Array(n), R = new Float32Array(n);
   const wave = (age, k, lane) => {
     const dir = lane % 2 ? 1 : -1;
-    const speed = 2.2 + 4 * ev(seed, lane, k, 0), W = 6 + 9 * ev(seed, lane, k, 1), amp = 0.4 + 0.45 * ev(seed, lane, k, 2);
+    const speed = 1.4 + 2.2 * ev(seed, lane, k, 0), W = 10 + 10 * ev(seed, lane, k, 1), amp = 0.5 + 0.4 * ev(seed, lane, k, 2);
     const travel = n + 3 * W, dur = travel / speed;
     if (age >= dur) return;
     const c = dir > 0 ? -1.5 * W + speed * age : n - 1 + 1.5 * W - speed * age;
@@ -207,13 +207,13 @@ function ocean(seed, { n }) {
   };
   return (t, out) => {
     L.fill(0); R.fill(0);
-    for (let lane = 0; lane < 4; lane++) events(seed, lane, t, 9 + lane * 1.7, 0.85, 60, wave);
+    for (let lane = 0; lane < 3; lane++) events(seed, lane, t, 16 + lane * 3, 0.9, 120, wave);
     out.fill(0);
     for (let i = 0; i < n; i++) {
       const h = L[i] + R[i], depth = vnoise2(i * 0.09, t * 0.15, seed + 3);
-      const shim = 0.88 + 0.12 * vnoise2(i * 0.3, t * 0.7, seed + 4);
+      const shim = 0.92 + 0.08 * vnoise2(i * 0.15, t * 0.4, seed + 4);
       const a = sat(h * 0.85), b = sstep(0.7, 1.35, h);
-      let r = 0, g = 0.02 + 0.03 * depth, bl = 0.13 + 0.1 * depth;   // deep trough
+      let r = 0, g = 0.05 + 0.03 * depth, bl = 0.16 + 0.08 * depth;  // deep trough
       r = lerp(r, 0, a); g = lerp(g, 0.3, a); bl = lerp(bl, 1, a);    // blue body
       r = lerp(r, 0.02, b); g = lerp(g, 0.72, b); bl = lerp(bl, 1, b); // cyan crest
       const foam = sstep(0.35, 0.8, Math.min(L[i], R[i])) * 0.8 + sstep(1.35, 1.9, h) * 0.6;
@@ -235,17 +235,17 @@ function aurora(seed, { n }) {
       const edge = 4 * I * (1 - I);
       const k = I * rip;
       // green -> teal body, violet edges and tips
-      let r = 0.03, g = lerp(1, 0.75, C), b = lerp(0.28, 0.65, C);
+      let r = 0, g = lerp(1, 0.75, C), b = lerp(0.28, 0.65, C);
       const v = sat(edge * 0.8 + tip * 0.65);
       r = lerp(r, 0.45, v); g = lerp(g, 0.0, v); b = lerp(b, 0.9, v);
-      add(out, i, r * k + 0.004, g * k + 0.012, b * k + 0.035);
+      add(out, i, r * k, g * k, b * k + 0.055);
     }
     clampOut(out);
   };
 }
 
 const SKY = pal([
-  [0.00, 1.00, 0.32, 0.02], [0.22, 1.00, 0.13, 0.02], [0.48, 0.92, 0.03, 0.22],
+  [0.00, 1.00, 0.32, 0.00], [0.22, 1.00, 0.13, 0.00], [0.48, 0.92, 0.03, 0.22],
   [0.75, 0.55, 0.00, 0.50], [1.00, 0.25, 0.00, 0.45],
 ]);
 function sunset(seed, { n }) {
@@ -275,7 +275,7 @@ function forest(seed, { n }) {
     const e = sstep(0, 1.6, age) * (1 - sstep(dur - 1.8, dur, age)) * (0.55 + 0.3 * ev(seed, lane, k, 4)) * (0.8 + 0.2 * vnoise(T * 0.5 + k, seed + 8));
     for (let i = Math.max(0, Math.floor(c - 2 * hw)); i <= Math.min(n - 1, Math.ceil(c + 2 * hw)); i++) {
       const q = (i - c) / hw, w = e * Math.exp(-q * q);
-      add(OUT, i, w * 1.0, w * 0.7, w * 0.18);
+      add(OUT, i, w * 0.95, w * 0.62, 0);
     }
   };
   const fly = (age, k, lane) => {
@@ -294,7 +294,7 @@ function forest(seed, { n }) {
     for (let i = 0; i < n; i++) {
       const leaf = fbm2(i * 0.11 + t * 0.04, t * 0.12, seed);
       const a = sat(leaf * 1.3 - 0.15);
-      add(out, i, lerp(0.0, 0.1, a * a), lerp(0.08, 0.55, a), lerp(0.005, 0.03, a));
+      add(out, i, 0.06, lerp(0.08, 0.55, a), 0);
     }
     for (let lane = 0; lane < 3; lane++) events(seed, lane, t, 7 + lane * 1.3, 0.7, 15, spot);
     for (let lane = 4; lane < 7; lane++) events(seed, lane, t, 6 + lane, 0.45, 4.3, fly);
@@ -306,8 +306,8 @@ function storm(seed, { n }) {
   let OUT = null;
   const bolt = (age, k, lane) => {
     if (age >= 1.6) return;
-    const P = ev(seed, lane, k, 0) * (n - 1), W = 6 + 14 * ev(seed, lane, k, 1);
-    const cnt = 2 + Math.floor(ev(seed, lane, k, 2) * 3);
+    const P = ev(seed, lane, k, 0) * (n - 1), W = 6 + 8 * ev(seed, lane, k, 1);
+    const cnt = 1 + Math.floor(ev(seed, lane, k, 2) * 3);           // 1-3 flashes
     let off = 0, f = 0;
     for (let j = 0; j < cnt; j++) {
       const a = age - off;
@@ -318,16 +318,15 @@ function storm(seed, { n }) {
     for (let i = 0; i < n; i++) {
       const d = Math.abs(i - P + 3 * (ev(seed, lane, k, 3) - 0.5)) / W;
       const core = f * Math.exp(-d * d * 4), wide = (f * 0.45 + glow) * Math.exp(-d * d * 0.6);
-      add(OUT, i, core * 0.85 + wide * 0.35, core * 0.9 + wide * 0.45, core + wide);
+      add(OUT, i, core * 0.85 + wide * 0.3, core * 0.9 + wide * 0.4, core + wide);
     }
   };
   return (t, out) => {
     OUT = out;
     out.fill(0);
     for (let i = 0; i < n; i++) {
-      const d = sstep(0.25, 0.85, fbm2(i * 0.07 - t * 0.25, t * 0.08, seed));
-      const rain = sstep(0.8, 1, vnoise2(i * 2.7, t * 2.2, seed + 4)) * 0.06;
-      add(out, i, 0.004 + 0.03 * d + rain * 0.4, 0.01 + 0.06 * d + rain * 0.6, 0.06 + 0.26 * d + rain);
+      const d = sstep(0.25, 0.85, fbm2(i * 0.06 - t * 0.18, t * 0.06, seed));
+      add(out, i, 0, 0.05 + 0.06 * d, 0.12 + 0.26 * d);
     }
     events(seed, 1, t, 3.6, 0.45, 1.6, bolt);
     events(seed, 2, t, 5.3, 0.3, 1.6, bolt);
@@ -338,24 +337,24 @@ function storm(seed, { n }) {
 function rain(seed, { n }) {
   let OUT = null;
   const drop = (age, k, lane) => {
-    const speed = 5 + 4 * ev(seed, lane, k, 0), travel = 4 + 7 * ev(seed, lane, k, 1);
-    const T = travel / speed, dur = T + 0.7;
+    const speed = 2.5 + 2 * ev(seed, lane, k, 0), travel = 3 + 3 * ev(seed, lane, k, 1);
+    const T = travel / speed, dur = T + 0.9;
     if (age >= dur) return;
     const dir = ev(seed, lane, k, 2) < 0.5 ? -1 : 1, x0 = ev(seed, lane, k, 3) * (n - 1);
-    const b = 0.6 + 0.4 * ev(seed, lane, k, 4);
+    const b = 0.5 + 0.35 * ev(seed, lane, k, 4);
     if (age < T) {
-      const head = x0 + dir * speed * age, len = 3.5, fin = sstep(0, 0.12, age);
+      const head = x0 + dir * speed * age, len = 3, fin = sstep(0, 0.25, age);
       for (let i = Math.max(0, Math.floor(head - len - 1)); i <= Math.min(n - 1, Math.ceil(head + len + 1)); i++) {
         const u = (i - head) * dir;              // > 0 ahead of the head
         const w = u > 0 ? Math.max(0, 1 - u * 1.5) : Math.max(0, 1 + u / len);
         const v = b * fin * w * w;
-        add(OUT, i, v * 0.2, v * 0.5, v);
+        add(OUT, i, 0, v * 0.5, v);
       }
     } else {
-      const a = age - T, end = x0 + dir * travel, hw = 0.8 + 3 * a, e = b * 0.55 * Math.exp(-a / 0.25);
+      const a = age - T, end = x0 + dir * travel, hw = 1 + 2.5 * a, e = b * (0.55 + 0.25 * sstep(0, 0.12, a)) * Math.exp(-a / 0.35);
       for (let i = Math.max(0, Math.floor(end - 2 * hw)); i <= Math.min(n - 1, Math.ceil(end + 2 * hw)); i++) {
         const q = (i - end) / hw, v = e * Math.exp(-q * q);
-        add(OUT, i, v * 0.35, v * 0.6, v);
+        add(OUT, i, v * 0.3, v * 0.65, v);
       }
     }
   };
@@ -364,9 +363,9 @@ function rain(seed, { n }) {
     out.fill(0);
     for (let i = 0; i < n; i++) {
       const m = vnoise2(i * 0.08, t * 0.1, seed + 2);
-      add(out, i, 0.002, 0.012 + 0.01 * m, 0.05 + 0.04 * m);
+      add(out, i, 0, 0.05 + 0.01 * m, 0.11 + 0.04 * m);
     }
-    for (let lane = 0; lane < 8; lane++) events(seed, lane, t, 1.3 + lane * 0.17, 0.7, 3, drop);
+    for (let lane = 0; lane < 5; lane++) events(seed, lane, t, 1.7 + lane * 0.3, 0.6, 4, drop);
     clampOut(out);
   };
 }
@@ -419,7 +418,6 @@ function ambulance(seed, { n }) {
         add(out, i, bc.col[0] * v, bc.col[1] * v, bc.col[2] * v);
       }
     }
-    for (let i = 0; i < n; i++) add(out, i, 0.035, 0, 0);
     clampOut(out);
   };
 }
@@ -432,7 +430,7 @@ function party(seed, { n, audio }) {
   let ringN = 0, lastBeats = -1, lastT = -1;
   const burst = (age, c, hue, s) => {
     if (age < 0 || age > 1.6) return;
-    const hw = 1.2 + 6.5 * sstep(0, 0.5, age), e = s * Math.exp(-age / 0.42) * sstep(0, 0.05, age);
+    const hw = 1.5 + 4.5 * sstep(0, 0.5, age), e = s * Math.exp(-age / 0.42) * sstep(0, 0.05, age);
     for (let i = Math.max(0, Math.floor(c - 2 * hw)); i <= Math.min(n - 1, Math.ceil(c + 2 * hw)); i++) {
       const q = (i - c) / hw, v = e * Math.exp(-q * q);
       if (v > V[i]) { V[i] = v; H[i] = hue; }
@@ -441,7 +439,7 @@ function party(seed, { n, audio }) {
   return (t, out) => {
     V.fill(0);
     const live = audio && audio.state === 'live';
-    let wash = 0.05;
+    let wash = 0;
     if (live) {
       const beats = audio.beats | 0, lvl = Math.min(1, audio.level || 0);
       if (lastBeats < 0 || t < lastT) lastBeats = beats;
@@ -456,16 +454,14 @@ function party(seed, { n, audio }) {
         }
       }
       for (let j = 0; j < Math.min(ringN, RING); j++) { const o = j * 4; burst(t - ring[o], ring[o + 1], ring[o + 2], ring[o + 3]); }
-      wash = 0.02 + 0.1 * lvl;
+      wash = lvl > 0.3 ? 0.08 * lvl : 0;
     } else {
       lastBeats = -1;
       const k1 = Math.floor(t / BEAT);
       for (let k = k1 - 4; k <= k1; k++) {
-        const cnt = 1 + Math.floor(rand(seed, k, 1) * 1.6);   // 1-2 bursts per beat
+        const cnt = rand(seed, k, 1) < 0.25 ? 2 : 1;          // mostly one burst per beat
         for (let j = 0; j < cnt; j++) burst(t - k * BEAT, rand(seed, k, 2 + j) * (n - 1), k * BEAT * 22 + rand(seed, k, 6 + j) * 140, 0.8 + 0.2 * rand(seed, k, 9 + j));
       }
-      const ph = (t % (BEAT * 4)) / (BEAT * 4);                 // downbeat swell every bar
-      wash += 0.1 * Math.exp(-ph * 6);
     }
     lastT = t;
     out.fill(0);
@@ -492,7 +488,7 @@ function neon(seed, { n }) {
     });
     for (let j = 0; j < T; j++) {
       const w = 0.5 + 0.5 * Math.sin(Math.PI * 2 * (t / 20 + j * 0.27 + rand(seed, j, 60) * 0.1));
-      let m = sstep(0.3, 0.7, w);
+      let m = sstep(0.38, 0.62, w);
       if (j % 2) m = 1 - m;
       const r = lerp(1, 0, m), g = lerp(0, 0.72, m), b = lerp(0.55, 1, m);
       const s = j * (len + gap), e = s + len;
@@ -512,7 +508,7 @@ function rainbow(seed, { n }) {
     const breath = 0.85 + 0.15 * Math.sin(t * 0.6);
     for (let i = 0; i < n; i++) {
       const wob = 25 * (vnoise(i * 0.04 + t * 0.05, seed) - 0.5);
-      addHsv(out, i, (i / n) * 300 + t * 30 + wob, 1, breath * (0.92 + 0.08 * Math.sin(t * 0.9 + i * 0.08)));
+      addHsv(out, i, (i / n) * 300 + t * 18 + wob, 1, breath * (0.92 + 0.08 * Math.sin(t * 0.6 + i * 0.08)));
     }
     clampOut(out);
   };
@@ -539,7 +535,7 @@ function daycycle(seed, { n, now }) {
   };
 }
 
-const LAVA = [[1, 0.04, 0], [1, 0.2, 0], [0.9, 0, 0.42], [1, 0.1, 0.02], [1, 0, 0.22]];
+const LAVA = [[1, 0, 0], [1, 0.2, 0], [0.9, 0, 0.42], [1, 0.08, 0], [1, 0, 0.22]];
 function lava(seed, { n }) {
   const B = 5;
   const w1 = new Float32Array(B), w2 = new Float32Array(B), w3 = new Float32Array(B), p1 = new Float32Array(B), p2 = new Float32Array(B), p3 = new Float32Array(B);
@@ -561,7 +557,7 @@ function lava(seed, { n }) {
         F += f; const c = LAVA[j]; r += c[0] * f; g += c[1] * f; b += c[2] * f;
       }
       const inside = sstep(0.9, 2.0, F), k = inside * (0.8 + 0.2 * sat(F / 4)) / (F || 1);
-      add(out, i, 0.09 + r * k, g * k, 0.025 + b * k);
+      add(out, i, 0.09 + r * k, g * k, b * k);
     }
     clampOut(out);
   };
@@ -577,11 +573,11 @@ function stars(seed, { n }) {
   }
   let OUT = null;
   const shoot = (age, k) => {
-    const speed = 10 + 5 * ev(seed, 0, k, 0), travel = 18 + 14 * ev(seed, 0, k, 1), dur = travel / speed;
+    const speed = 7 + 3 * ev(seed, 0, k, 0), travel = 16 + 12 * ev(seed, 0, k, 1), dur = travel / speed;
     if (age >= dur + 0.5) return;
     const dir = ev(seed, 0, k, 2) < 0.5 ? -1 : 1, x0 = ev(seed, 0, k, 3) * (n - 1);
     const head = x0 + dir * speed * Math.min(age, dur), env = sstep(0, 0.15, age) * (1 - sstep(dur - 0.2, dur + 0.5, age));
-    const tail = 9;
+    const tail = 8;
     for (let i = Math.max(0, Math.floor(head - tail - 1)); i <= Math.min(n - 1, Math.ceil(head + tail + 1)); i++) {
       const u = (i - head) * dir;
       const w = u > 0 ? Math.max(0, 1 - u * 1.4) : Math.pow(Math.max(0, 1 + u / tail), 2);
@@ -594,13 +590,11 @@ function stars(seed, { n }) {
     out.fill(0);
     for (let i = 0; i < n; i++) {
       const m = vnoise2(i * 0.05, t * 0.03, seed + 4);
-      add(out, i, 0.0, 0.008 + 0.006 * m, 0.05 + 0.03 * m);
+      add(out, i, 0, 0, 0.06 + 0.03 * m);
     }
     for (let j = 0; j < S; j++) {
       const b = 0.12 + 0.88 * Math.pow(vnoise(t * rate[j] + j * 17.3, seed + 5), 2.2), c = STAR_COLS[col[j]], i = pos[j];
       add(out, i, c[0] * b, c[1] * b, c[2] * b);
-      if (i > 0) add(out, i - 1, c[0] * b * 0.12, c[1] * b * 0.12, c[2] * b * 0.12);
-      if (i < n - 1) add(out, i + 1, c[0] * b * 0.12, c[1] * b * 0.12, c[2] * b * 0.12);
     }
     events(seed, 0, t, 9, 0.6, 4, shoot);
     clampOut(out);
@@ -646,4 +640,88 @@ export function sceneClock(id, real, speed) {
   if (real < c.real) return real * k;              // someone asked about the past (still frames)
   if (k !== c.k) { c.base += (real - c.real) * c.k; c.real = real; c.k = k; }
   return c.base + (real - c.real) * k;
+}
+
+// ---------- frame pipeline (streamer and preview share it) ----------
+// The bar shows only ~7-18 fps, so whatever reaches it must change gently between frames:
+//   blur  - 1-2-1 spatial blur (soft scenes): no hard single-LED edges
+//   up/down - temporal EMA time constants (s) for rising / falling values; 0 = crisp (flashes)
+//   slew  - max change per second on a channel (0..1 units) for gently-moving scenes
+// then a dim floor: WS2812 steps visibly between 1 and ~12/255, so a channel is either 0 or
+// ≥ 12/255 (with hysteresis so it doesn't flicker across the threshold).
+export const POST = {
+  fire: { blur: 1, up: 0.12, down: 0.2, slew: 0.35 },
+  candle: { blur: 1, up: 0.2, down: 0.25, slew: 0.35 },
+  ocean: { blur: 1, up: 0.2, down: 0.2, slew: 0.35 },
+  aurora: { blur: 1, up: 0.25, down: 0.25, slew: 0.35 },
+  sunset: { blur: 1, up: 0.3, down: 0.3, slew: 0.3 },
+  forest: { blur: 1, up: 0.25, down: 0.25, slew: 0.35 },
+  storm: { blur: 1, up: 0, down: 0.12, slew: 0 },
+  rain: { blur: 1, up: 0.15, down: 0.25, slew: 0.8 },
+  police: { blur: 0, up: 0, down: 0.03, slew: 0 },
+  ambulance: { blur: 1, up: 0.03, down: 0.05, slew: 0 },
+  party: { blur: 0, up: 0, down: 0.12, slew: 0 },
+  neon: { blur: 0, up: 0, down: 0.03, slew: 0 },
+  rainbow: { blur: 0, up: 0.2, down: 0.2, slew: 0.35 },
+  daycycle: { blur: 1, up: 0.5, down: 0.5, slew: 0.2 },
+  lava: { blur: 1, up: 0.25, down: 0.25, slew: 0.35 },
+  stars: { blur: 0, up: 0.08, down: 0.2, slew: 0 },
+};
+export const DIM_FLOOR = 12 / 255;
+const DIM_OFF = 6 / 255;
+
+/**
+ * Smoothed generator: (tReal seconds, tScene seconds, out) => void. tReal drives the filters
+ * (they are about how the bar shows change, independent of the speed slider).
+ */
+export function createLiveStream(id, opts = {}) {
+  const n = opts.n ?? 73, gen = createLive(id, opts), cfg = POST[id] || POST.fire;
+  const raw = new Float32Array(n * 3), sm = new Float32Array(n * 3), lit = new Uint8Array(n * 3);
+  let last = NaN;
+  return (tReal, tScene, out) => {
+    gen(tScene, raw);
+    if (cfg.blur) {
+      for (let c = 0; c < 3; c++) {
+        let prev = raw[c];
+        for (let i = 0; i < n; i++) {
+          const o = i * 3 + c, cur = raw[o], next = i < n - 1 ? raw[o + 3] : cur;
+          raw[o] = (prev + 2 * cur + next) / 4;
+          prev = cur;
+        }
+      }
+    }
+    let dt = tReal - last;
+    const first = !(dt >= 0 && dt < 2);
+    last = tReal;
+    if (first) { sm.set(raw); dt = 0; }
+    const aUp = cfg.up > 0 ? 1 - Math.exp(-dt / cfg.up) : 1, aDn = cfg.down > 0 ? 1 - Math.exp(-dt / cfg.down) : 1;
+    const lim = cfg.slew > 0 ? cfg.slew * dt : Infinity;
+    for (let o = 0; o < sm.length; o++) {
+      const p = sm[o], target = raw[o];
+      let v = first ? target : p + (target - p) * (target > p ? aUp : aDn);
+      const d = v - p;
+      if (!first && cfg.slew > 0 && !(cfg.up === 0 && d > 0)) { if (d > lim) v = p + lim; else if (d < -lim) v = p - lim; }
+      sm[o] = v;
+      // dim floor with hysteresis
+      if (v >= DIM_FLOOR) { lit[o] = 1; out[o] = v; }
+      else if (v < DIM_OFF) { lit[o] = 0; out[o] = 0; }
+      else out[o] = lit[o] ? DIM_FLOOR : 0;
+    }
+  };
+}
+
+/**
+ * Linear frame -> bytes at brightness b (1-100): × (b/100)^2.2, lit channels ≥ 1, and ±1
+ * hysteresis against the previous frame's bytes so values sitting on a rounding edge don't
+ * oscillate. out/prev: Uint8Array(n*3); prev may be null (first frame).
+ */
+export function quantize(frame, b, out, prev = null) {
+  const k = Math.pow(Math.max(1, Math.min(100, b)) / 100, 2.2);
+  for (let o = 0; o < frame.length; o++) {
+    const v = frame[o] * 255 * k;
+    let q = v < 0.5 ? 0 : Math.max(1, Math.min(255, Math.round(v)));
+    if (prev && q !== prev[o] && Math.abs(v - prev[o]) < 0.75) q = prev[o];
+    out[o] = q;
+  }
+  return out;
 }

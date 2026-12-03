@@ -4,14 +4,15 @@
 import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine, isLiveStyle } from './scenes.js';
-import { createLive, sceneClock } from './live.js';
+import { createLiveStream, quantize, sceneClock } from './live.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
+import { buildTimersPacket, parseTimers, sameSlots } from './timers.js';
 
 const THROTTLE_MS = 150;
 const LOG_MAX = 200;
 const DEFAULT_PIXELS = 73;
-/** Live scenes: never more than 20 frames/s (the bar applies ~10/s; faster sends just queue). */
-const LIVE_MIN_FRAME_MS = 50;
+/** Live scenes: one steady frame clock (the bar applies ~7-18 frames/s; ticks that find a write in flight are skipped). */
+const LIVE_FPS = 16;
 const LIVE_REPORT_MS = 10000;
 
 /**
@@ -428,44 +429,60 @@ export class ZenggeBar extends EventTarget {
   }
 
   // ---------------- live scene streamer ----------------
-  // Renders the live generator and sends each frame as a static 59 (LED order, not mirrored:
-  // zonesForBar only reverses running water). Paced by the bar: the next frame is rendered as
-  // soon as the previous write completes, at most every LIVE_MIN_FRAME_MS, latest-wins slot.
+  // Even pacing: one fixed clock ticks at LIVE_FPS; each tick renders the frame for that send
+  // time (generator + smoothing pipeline from live.js), quantises it with ±1 hysteresis and
+  // sends it as a static 59 (LED order, not mirrored: zonesForBar only reverses running water)
+  // through the latest-wins 'frame' slot. A tick that finds the previous write still in flight
+  // is skipped, never queued, so the bar never gets bursts.
 
   #startStream(m, b) {
     this.#stopStream();
     if (!this.connected) return;
     const n = this.pixels;
     const s = {
-      id: m.id, speed: m.speed ?? 50, b, n, gen: createLive(m.id, { n, audio }), buf: new Float32Array(n * 3),
-      frames: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false,
+      id: m.id, speed: m.speed ?? 50, b, n, src: createLiveStream(m.id, { n, audio }), buf: new Float32Array(n * 3),
+      bytes: new Uint8Array(n * 3), prev: null, inFlight: false,
+      frames: 0, skipped: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false,
     };
     this.#stream = s;
     this.#link.pollPaused = true;
-    this.#log('info', `live ${m.id}: streaming frames (≤ ${Math.round(1000 / LIVE_MIN_FRAME_MS)} fps)`);
+    this.#log('info', `live ${m.id}: streaming at ${LIVE_FPS} fps`);
     this.#streamLoop(s);
   }
 
+  #sendLiveFrame(s, at) {
+    s.src(at / 1000, sceneClock(s.id, at / 1000, s.speed), s.buf);
+    quantize(s.buf, s.b, s.bytes, s.prev);
+    s.prev ||= new Uint8Array(s.bytes.length);
+    s.prev.set(s.bytes);
+    const colors = new Array(s.n);
+    for (let i = 0; i < s.n; i++) colors[i] = [s.bytes[i * 3], s.bytes[i * 3 + 1], s.bytes[i * 3 + 2]];
+    s.inFlight = true;
+    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, TRANSITION.STATIC), TRANSITION.STATIC, 0, 0)).then(
+      ok => { s.inFlight = false; if (ok) s.frames++; else s.dropped++; },
+      () => { s.inFlight = false; if (!s.stopped && this.#stream === s) this.#stopStream(); },
+    );
+  }
+
   async #streamLoop(s) {
-    let mark = nowMs(), markFrames = 0;
+    const period = 1000 / LIVE_FPS;
+    let next = nowMs(), mark = next, markFrames = 0;
     while (!s.stopped && this.#link.connected) {
-      const start = nowMs();
-      try { s.gen(sceneClock(s.id, start / 1000, s.speed), s.buf); }
-      catch (err) { this.#log('err', `live ${s.id}: ${err.message}`); break; }
-      const payload = cmd.zones(zonesForBar(this.#liveBytes(s.buf, s.b, s.n), TRANSITION.STATIC), TRANSITION.STATIC, 0, 0);
-      let ok;
-      try { ok = await this.#link.sendLatest('frame', payload); }
-      catch { break; }
-      if (s.stopped) break;
-      if (ok) s.frames++; else s.dropped++;
-      const t = nowMs();
-      if (t - mark >= LIVE_REPORT_MS) {
-        s.fps = Math.round(((s.frames - markFrames) * 1000 / (t - mark)) * 10) / 10;
-        this.#log('info', `live ${s.id}: ${s.fps} fps (${s.frames} frames sent, ${s.dropped} replaced)`);
-        mark = t; markFrames = s.frames;
+      const at = nowMs();
+      if (s.inFlight) s.skipped++;
+      else {
+        try { this.#sendLiveFrame(s, at); }
+        catch (err) { this.#log('err', `live ${s.id}: ${err.message}`); break; }
       }
-      const wait = LIVE_MIN_FRAME_MS - (t - start);
-      if (wait > 1) await sleep(wait);
+      if (at - mark >= LIVE_REPORT_MS) {
+        s.fps = Math.round(((s.frames - markFrames) * 1000 / (at - mark)) * 10) / 10;
+        this.#log('info', `live ${s.id}: ${s.fps} fps (${s.frames} sent, ${s.skipped} ticks skipped while a write was in flight)`);
+        mark = at; markFrames = s.frames;
+      }
+      next += period;
+      const t = nowMs();
+      if (next < t - period) next = t + period;   // fell far behind (sleep/throttle): resync, no catch-up burst
+      await sleep(Math.max(0, next - t));
     }
     if (this.#stream === s && !s.stopped) this.#stopStream();
   }
@@ -477,18 +494,7 @@ export class ZenggeBar extends EventTarget {
     this.#stream = null;
     if (!this.#feed.running) this.#link.pollPaused = false;
     const secs = (nowMs() - s.since) / 1000;
-    this.#log('info', `live ${s.id}: stopped after ${s.frames} frames (${secs > 0 ? (s.frames / secs).toFixed(1) : 0} fps average)`);
-  }
-
-  /** Linear 0..1 frame -> bytes at brightness b: × (b/100)^2.2, lit channels stay ≥ 1. */
-  #liveBytes(buf, b, n) {
-    const k = Math.pow(clampInt(b, 1, 100) / 100, 2.2), out = new Array(n);
-    for (let i = 0; i < n; i++) {
-      const o = i * 3, c = [0, 0, 0];
-      for (let j = 0; j < 3; j++) { const v = buf[o + j] * 255; c[j] = v < 0.5 ? 0 : Math.max(1, Math.min(255, Math.round(v * k))); }
-      out[i] = c;
-    }
-    return out;
+    this.#log('info', `live ${s.id}: stopped after ${s.frames} frames (${secs > 0 ? (s.frames / secs).toFixed(1) : 0} fps average, ${s.skipped} ticks skipped)`);
   }
 
   #stopDynamic() {
@@ -554,6 +560,24 @@ export class ZenggeBar extends EventTarget {
       remote: await ask(cmd.remoteQuery(), rawReply(0x2b)),
       timers: await ask(cmd.timersQuery(), rawReply(0x22)),
     };
+  }
+
+  /** On-bar schedule (timers.js): { slots: [6], raw }. The bar runs these from its own clock. */
+  async readTimers() {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    return this.#link.request(cmd.timersQuery(), parseTimers, 3000);
+  }
+
+  /** Write all 6 slots (21 ...), then read them back. Resolves { slots, raw, verified }. */
+  async writeTimers(slots) {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    const payload = buildTimersPacket(slots);
+    await this.#send(payload);
+    await new Promise(r => setTimeout(r, 300));
+    const back = await this.readTimers();
+    const verified = sameSlots(payload, back);
+    this.#log(verified ? 'info' : 'err', verified ? 'schedule written and read back' : 'schedule read back differs from what was sent');
+    return { ...back, verified };
   }
 
   // ---------------- experimental ----------------

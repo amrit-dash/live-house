@@ -25,7 +25,12 @@ Old app is in git commit `63bdcd3` for reference (index.html, styles.css, js/*.j
 - DIY programme `51` + 32 steps, stored and run by the bar (state mode byte 0x60). The app treats 0xA3 as a `Symphony_new_0xa2` device → extended steps of 10 bytes `F0 mode(1-34) speed fg(3) bg(3) flags` (flags 0x80 = whole strip, +1 = reverse); unused `0F`+9×00; then `0F` + checksum = 323 bytes (fragmented). Other models: 9-byte steps, 291 bytes (`cmd.diy(steps, { extended: false })`). Step mode names = the app's 33 preview simulators (34 has none).
 - Favourites playlist `43 id×50 (zero-padded) speed bright`: the bar cycles the listed 42-effects.
 - Clock `10 14 yy mm dd hh mi ss weekday(Mon=1) 00 0F`, sent on connect.
-- Read-only for now (values not decoded): power-on `32 3A 3B 0F` (set would be `31 a b c d 0F`), remote `2B 2C 2D`, timers `22 2A 2B 0F`.
+- Read-only for now (values not decoded): power-on `32 3A 3B 0F` (set would be `31 a b c d 0F`), remote `2B 2C 2D`.
+- On-bar schedule (6 timers, run from the bar's own clock; `js/drivers/zengge/timers.js`, UI `js/ui/schedule.js` in Settings → Schedule). Not yet tried on the bar.
+  - Get `22 2A 2B 0F` → 88 bytes `HH 22 <6×14-byte slots> XX cks`. Set `21 <6 slots> 00 F0` + cks (88 bytes, one write); the driver reads back after writing.
+  - Slot: [0] `F0` enabled / `0F` disabled (unused = `0F` + 13×00) · [1-3] yy-2000 mm dd for a one-shot, 0 when repeating · [4] hh [5] mi [6] ss(0) · [7] days Mon 02 Tue 04 Wed 08 Thu 10 Fri 20 Sat 40 Sun 80 (0 = once; bit = 1<<day, Mon=1) · [8] action `61` colour / `25` effect / `00` on with last state · [9-12] colour `R G B 00`, effect `speed(1-100) effect(1-100) brightness(0-100) 00` · [13] `F0` turn on / `0F` turn off (bytes 8-12 zero).
+  - A one-shot gets the next occurrence of its time (today or tomorrow). Past one-shots stay stored but never fire again.
+  - Newer `E0 06/08/0A/0D` timer queries exist for this product family but have no known layout; unused.
 - Measured timings: running water speed→LEDs/s: 1→1.9, 25→3.16, 50→5.91, 75→16.12, 100→55.43. Strobe period: 1→3.58 s, 50→1.07 s, 100→0.068 s.
 - The bar renders app-streamed frames at only ~10 fps → smooth motion must come from on-bar animation.
 - One BLE connection at a time. A phone running the ZENGGE app grabs it.

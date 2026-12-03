@@ -820,3 +820,12 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
 
 .style-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .style-row:empty, .style-note:empty { display: none; }
+
+/* schedule (on-bar timers) */
+.sched-list { display: flex; flex-direction: column; gap: var(--s3); }
+.sched-slot { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); border: var(--hair); border-radius: var(--r1); min-width: 0; }
+.sched-slot.sched-empty { flex-direction: row; align-items: center; justify-content: space-between; }
+.sched-slot.sched-off > :not(.sel-row):not(.toggle-row) { opacity: .5; }
+.sched-sum { flex: 1; min-width: 0; color: var(--dim); font-size: var(--fs-13); overflow-wrap: anywhere; }
+.sched-time { max-width: 10rem; }
+.sched-slot .colour-btn { align-self: flex-start; }

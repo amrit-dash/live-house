@@ -275,13 +275,13 @@ export class ZenggeBar extends EventTarget {
 
     if (m.kind === 'scene') {
       const live = this.#engine.current;
-      const running = pm?.kind === 'scene' && pm.id === m.id && (live === m.id || live?.id === m.id);
+      const running = pm?.kind === 'scene' && pm.id === m.id && (pm.style ?? null) === (m.style ?? null) && (live === m.id || live?.id === m.id);
       this.#stopFeed();
       if (running) {
         if (pm.speed !== m.speed) this.#engine.setSpeed(m.speed);
         if (bChanged) this.#engine.setBrightness(b);
       } else {
-        await this.#engine.play(m.id, { speed: m.speed, brightness: b });
+        await this.#engine.play(m.id, { speed: m.speed, brightness: b, style: m.style });
       }
       this.#sent = target;
       return;

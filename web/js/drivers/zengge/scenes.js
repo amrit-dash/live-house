@@ -162,170 +162,133 @@ const MV = (pattern, fg, bg, curve, dur, w = 1, label = '') =>
 const randomHue = { random: 'hue' };
 const randomHueDim = { random: 'hue2' };
 
+// ---------- scenes ----------
+// A scene is ONE continuous look that the bar animates by itself: one command, sent once, no
+// switching or cuts. Some themes have alternative looks; the user picks one as a "style".
+// Only behaviour confirmed on camera is used (web/data/modes.json, effects.json, music.json).
+const SPARKLE = 6;                       // 59 modes 4-6 look the same: random LEDs blink out each tick
+const FOREVER = [86400, 86400];          // one step per scene: never re-entered, so never restarted
+const one = step => ({ ...step, dur: FOREVER, w: 1 });
+const amberRow = n => Array.from({ length: n }, (_, i) => {
+  const h = loopNoise(i / n * 6, 6, 11) * 0.7 + loopNoise(i / n * 17, 17, 12) * 0.3;
+  return mix([255, 70, 0], [255, 170, 40], h);
+});
+
 const DEFS = [
   {
-    id: 'fire', name: 'Fire', blurb: 'Flames rising from the centre, licking comets and rolling embers.', base: '#ff3000',
+    id: 'fire', name: 'Fire', blurb: 'Warm embers flickering across the whole bar.', base: '#ff3000',
     swatch: ['#ff2000', '#ff7000', '#ffc000', '#ffe080'],
-    steps: [
-      MV(28, '#ffd040', '#ff3000', flames(), [10, 16], 3, 'flames from the centre'),
-      S(4, '#ffb000', '#ff2000', 62, 0, [6, 10], 2, 'licking comet'),
-      S(10, '#ffd060', '#c01800', 55, 1, [6, 10], 2, 'heat wave'),
-      Z(fireRow, RUN, 62, [8, 12], 2, 'rolling flames', 0),
-      Z(fireRow, RUN, 50, [6, 10], 1, 'flames back', 1),
-      MS(6, '#ffc000', pulses(3.5), [5, 8], 1, 'sparks'),
-      FX(8, 70, [5, 8], 1, 'red-yellow flow'),
+    styles: [
+      { id: 'embers', label: 'Embers', note: 'Runs on the bar by itself', step: Z(fireRow, SPARKLE, 72, 1) },
+      { id: 'flames', label: 'Rising flames', note: 'Keep the app open: it drives the flames', step: MV(28, '#ffd040', '#ff3000', flames(), 1) },
+      { id: 'rolling', label: 'Rolling fire', note: 'Runs on the bar by itself', step: Z(fireRow, RUN, 38, 1, 1, '', 0) },
     ],
   },
   {
-    id: 'ocean', name: 'Ocean', blurb: 'Rolling blue swells, foam crests and glinting water.', base: '#0060ff',
+    id: 'ocean', name: 'Ocean', blurb: 'Slow blue waves rolling along the bar.', base: '#0060ff',
     swatch: ['#0020c0', '#0080ff', '#00d0ff', '#b0f0ff'],
-    steps: [
-      Z(['#0018b0', '#0070ff', '#00d0ff', '#80f0ff', '#0040e0'], RUN, 45, [10, 16], 3, 'swell', 0),
-      Z(['#0030ff', '#00b0ff', '#0018a0', '#00e0e0'], RUN, 35, [8, 12], 2, 'undertow', 1),
-      S(10, '#60e8ff', '#0030d0', 58, 0, [6, 10], 2, 'wave'),
-      S(4, '#e0f8ff', '#0050e0', 66, 1, [5, 8], 2, 'foam crest'),
-      FX(81, 70, [5, 8], 1, 'tide (curtain)'),
-      FX(88, 60, [4, 6], 1, 'glints'),
-      MS(15, '#80e8ff', swell(6), [6, 9], 1, 'surf'),
+    styles: [
+      { id: 'waves', label: 'Waves', step: Z(['#0018b0', '#0070ff', '#00d0ff', '#9ff4ff', '#0040e0'], RUN, 26, 1, 1, '', 1) },
+      { id: 'swell', label: 'Swell', step: S(10, '#60e8ff', '#0030d0', 40, 0, 1) },
     ],
   },
   {
-    id: 'aurora', name: 'Aurora', blurb: 'Green and violet ribbons drifting both ways across the sky.', base: '#00e070',
+    id: 'aurora', name: 'Aurora', blurb: 'Green and violet light drifting slowly.', base: '#00e070',
     swatch: ['#00ff70', '#00c0a0', '#8000ff', '#3000c0'],
-    steps: [
-      Z(['#00ff70', '#00c0a0', '#7000ff', '#00ff40', '#2000c0'], RUN, 40, [10, 16], 3, 'ribbons', 0),
-      Z(['#00e0a0', '#8000ff', '#00ff60', '#4000e0'], RUN, 48, [8, 12], 2, 'ribbons back', 1),
-      S(10, '#00ff80', '#5000d0', 55, 1, [6, 10], 2, 'curtain of light'),
-      S(5, '#a000ff', '#00c070', 52, 0, [6, 9], 1, 'violet band'),
-      FX(33, 65, [5, 8], 1, 'cyan opens on magenta'),
-      MS(15, '#60ff90', swell(9), [6, 9], 1, 'streamers'),
+    styles: [
+      { id: 'drift', label: 'Drift', step: Z(['#00ff70', '#00c0a0', '#7000ff', '#00ff40', '#2000c0'], RUN, 18, 1, 1, '', 0) },
+      { id: 'curtain', label: 'Curtain', step: S(10, '#00ff80', '#5000d0', 34, 1, 1) },
     ],
   },
   {
-    id: 'sunset', name: 'Sunset', blurb: 'Gold, coral and violet sliding past a glowing sun.', base: '#ff6000',
-    swatch: ['#ff2000', '#ff8000', '#ff2a6e', '#a000c0'],
-    steps: [
-      Z(['#ff2000', '#ff7000', '#ff2a6e', '#a000c0', '#ff9000'], RUN, 38, [10, 16], 3, 'drift', 1),
-      Z(['#ffa000', '#ff3060', '#ff5000', '#c000a0'], RUN, 42, [8, 12], 2, 'drift back', 0),
-      S(10, '#ffb030', '#e01050', 50, 0, [6, 10], 2, 'glow'),
-      S(4, '#ffd060', '#ff3000', 58, 1, [5, 8], 2, 'last light'),
-      FX(8, 60, [5, 8], 1, 'golden flow'),
-      MV(28, '#ffe080', '#ff4000', swell(7), [8, 12], 1, 'sun from the centre'),
+    id: 'sunset', name: 'Sunset', blurb: 'Red, orange and pink glowing softly.', base: '#ff6000',
+    swatch: ['#ff2000', '#ff7000', '#ff3070', '#9000d0'],
+    styles: [
+      { id: 'glow', label: 'Still glow', step: Z(['#ff2a00', '#ff8a00', '#ff2d6e', '#8a00c8'], STATIC, 1, 1) },
+      { id: 'drift', label: 'Slow drift', step: Z(['#ff2a00', '#ff8a00', '#ff2d6e', '#8a00c8'], RUN, 12, 1, 1, '', 1) },
     ],
   },
   {
-    id: 'forest', name: 'Forest', blurb: 'Leaf greens, rays of sun and fireflies.', base: '#20c020',
-    swatch: ['#008010', '#30d020', '#c0ff40', '#ffe070'],
-    steps: [
-      Z(forestRow, RUN, 36, [10, 16], 3, 'canopy', 0),
-      Z(forestRow, RUN, 30, [8, 12], 1, 'breeze back', 1),
-      S(10, '#ffe070', '#108010', 52, 0, [6, 10], 2, 'sun ray'),
-      S(3, '#c0ff40', '#0a7010', 60, 1, [5, 8], 2, 'rustling leaves'),
-      MS(5, '#40ff40', beat(100), [6, 10], 2, 'fireflies'),
-      FX(11, 60, [5, 8], 1, 'green-cyan flow'),
+    id: 'forest', name: 'Forest', blurb: 'Leaf greens with patches of sunlight.', base: '#30c020',
+    swatch: ['#006010', '#30c020', '#a0e040', '#ffdc78'],
+    styles: [
+      { id: 'canopy', label: 'Canopy', step: Z(forestRow, RUN, 16, 1, 1, '', 0) },
+      { id: 'fireflies', label: 'Firefly', step: S(9, '#ffe060', '#0a6010', 30, 0, 1) },
     ],
   },
   {
-    id: 'police', name: 'Police', blurb: 'Red and blue flashing, sweeping and wailing.', base: '#0028ff',
-    swatch: ['#ff0000', '#0028ff', '#ff0000', '#0028ff'],
-    steps: [
-      Z(halves('#ff0000', '#0028ff'), STROBE, 78, [3, 5], 2, 'flash'),
-      Z(blocks(['#ff0000', '#0028ff'], 9), RUN, 85, [3, 5], 2, 'sweep', 0),
-      Z(blocks(['#0028ff', '#ff0000'], 9), RUN, 85, [3, 5], 2, 'sweep back', 1),
-      S(8, '#ff0000', '#0028ff', 85, 0, [3, 5], 2, 'flicker'),
-      S(5, '#ff0000', '#0028ff', 80, 1, [3, 5], 1, 'half and half'),
-      MV(28, '#ffffff', '#ff0000', siren(1.6), [4, 6], 1, 'wail'),
+    id: 'police', name: 'Police', blurb: 'Red and blue emergency lights.', base: '#0028ff',
+    swatch: ['#ff0000', '#000000', '#0028ff'],
+    styles: [
+      { id: 'flash', label: 'Flash', step: Z(halves('#ff0000', '#0028ff'), STROBE, 76, 1) },
+      { id: 'sweep', label: 'Sweep', step: Z(['#ff0000', '#ff0000', '#000000', '#0028ff', '#0028ff', '#000000'], RUN, 85, 1, 1, '', 0) },
     ],
   },
   {
-    id: 'ambulance', name: 'Ambulance', blurb: 'Red and white beacons racing and flashing.', base: '#ff0000',
-    swatch: ['#ff0000', '#ffffff', '#ff0000', '#600000'],
-    steps: [
-      Z(blocks(['#ff0000', '#ff0000', '#ffffff'], 6), RUN, 88, [4, 6], 2, 'beacons', 0),
-      Z(blocks(['#ffffff', '#ff0000', '#ff0000'], 6), RUN, 88, [4, 6], 2, 'beacons back', 1),
-      S(8, '#ffffff', '#ff0000', 88, 0, [3, 5], 2, 'flash'),
-      S(3, '#ffffff', '#ff0000', 85, 1, [3, 5], 1, 'chase'),
-      FX(35, 80, [4, 6], 1, 'red on white curtain'),
-      Z(halves('#ff0000', '#ffffff'), STROBE, 80, [3, 4], 1, 'strobe'),
+    id: 'ambulance', name: 'Ambulance', blurb: 'Red and white beacons.', base: '#ff0000',
+    swatch: ['#ff0000', '#ffffff', '#ff0000'],
+    styles: [
+      { id: 'flash', label: 'Flash', step: Z(halves('#ff0000', '#ffffff'), STROBE, 80, 1) },
+      { id: 'sweep', label: 'Sweep', step: Z(['#ff0000', '#ff0000', '#ffffff', '#ff0000', '#ff0000', '#200000'], RUN, 88, 1, 1, '', 1) },
     ],
   },
   {
-    id: 'storm', name: 'Storm', blurb: 'Rolling clouds, wind and lightning bursting from the centre.', base: '#1830c0',
-    swatch: ['#0a1480', '#3050ff', '#c8d8ff', '#ffffff'],
-    steps: [
-      Z(stormBase, RUN, 50, [8, 14], 3, 'clouds', 1),
-      MV(28, '#ffffff', '#7090ff', bolt(), [8, 12], 3, 'lightning'),
-      S(4, '#c0d0ff', '#0a1890', 72, 0, [4, 7], 2, 'gust'),
-      S(8, '#e8eeff', '#102080', 40, 0, [2, 3], 1, 'flicker'),
-      MS(15, '#8098ff', swell(5), [5, 8], 1, 'rain streaks'),
-      Z(stormBase, RUN, 62, [5, 8], 1, 'clouds race', 0),
+    id: 'storm', name: 'Storm', blurb: 'Deep blue sky with lightning flashes.', base: '#0a1a70',
+    swatch: ['#050a40', '#1030a0', '#e8f0ff'],
+    styles: [
+      { id: 'lightning', label: 'Lightning', step: S(8, '#e8f0ff', '#0a1a70', 25, 0, 1) },
+      { id: 'clouds', label: 'Rolling clouds', step: Z(stormBase, RUN, 30, 1, 1, '', 1) },
     ],
   },
   {
-    id: 'candle', name: 'Candle', blurb: 'A warm flame that never sits still.', base: '#ff6a00',
-    swatch: ['#ff6a00', '#ffa040', '#ff4000', '#ffd080'],
-    steps: [
-      MV(28, '#ffd080', '#ff6000', candle(), [14, 24], 3, 'flame'),
-      S(10, '#ffb040', '#c03800', 40, 0, [8, 12], 2, 'glow drifts'),
-      S(10, '#ffc060', '#b03000', 40, 1, [8, 12], 1, 'glow drifts back'),
-      Z(['#ff6a00', '#ffa040', '#ff4000', '#ff8020'], RUN, 30, [8, 12], 2, 'warm flow', 0),
+    id: 'candle', name: 'Candle', blurb: 'Soft amber candlelight that flickers gently.', base: '#ff8a20',
+    swatch: ['#ff5a00', '#ff9a30', '#ffc060'],
+    styles: [
+      { id: 'flicker', label: 'Flicker', step: Z(amberRow, SPARKLE, 28, 1) },
+      { id: 'glow', label: 'Still glow', step: Z(amberRow, STATIC, 1, 1) },
     ],
   },
   {
-    id: 'party', name: 'Party', blurb: 'Shuffles bright effects, beats, bursts and strobes.', base: '#ff00ff',
-    swatch: ['#ff00ff', '#00c8ff', '#ffee00', '#40ff00'],
-    steps: [
-      ...[[1, 80], [9, 85], [13, 85], [4, 85], [98, 80], [99, 85], [100, 85], [7, 90]].map(([n, sp]) => FX(n, sp, [5, 8], 1)),
-      MS(4, '#ffffff', beat(124), [5, 8], 1, 'sparkle'),
-      MS(7, '#ffffff', beat(124), [5, 8], 1, 'bursts'),
-      MS(10, '#ffffff', beat(124), [5, 8], 1, 'hue bursts'),
-      MV(28, randomHue, randomHueDim, beat(124), [5, 8], 1, 'centre VU'),
-      S(3, randomHue, randomHueDim, 88, 1, [4, 6], 1, 'chase'),
-      Z(['#ff00ff', '#00c8ff', '#ffee00', '#40ff00'], RUN, 85, [4, 7], 1, 'flow', 0),
-      Z(['#ffee00', '#ff00ff', '#00c8ff'], STROBE, 80, [2, 3], 1, 'strobe'),
+    id: 'party', name: 'Party', blurb: 'Bright colour bands chasing along the bar.', base: '#ff00ff',
+    swatch: ['#ff0000', '#ffee00', '#00ff40', '#0040ff', '#ff00ff'],
+    styles: [
+      { id: 'chase', label: 'Colour chase', step: FX(10, 80, 1) },
+      { id: 'stripes', label: 'Stripes', step: FX(37, 70, 1) },
+      { id: 'showcase', label: 'Showcase', note: 'The bar plays its built-in effects one after another', step: FX(255, 70, 1) },
     ],
   },
   {
-    id: 'daycycle', name: 'Day cycle', blurb: 'Follows the clock: blue mornings, white noon, golden evenings, lava nights.',
-    base: c => dayColor(c.hour), day: true,
+    id: 'daycycle', name: 'Day cycle', blurb: 'Follows the clock: blue mornings, white noon, golden evenings, lava nights.', base: '#ffffff',
     swatch: ['#78c4ff', '#ffffff', '#ffb030', '#ff3000'],
-    steps: [
-      { ...Z((n, c) => dayPalette(c.hour, n), RUN, 32, [40, 80], 4, 'daylight', 0), refresh: 120 },
-      { ...Z((n, c) => dayPalette(c.hour, n), RUN, 32, [20, 40], 2, 'daylight back', 1), refresh: 120 },
-      S(10, c => dayColor(c.hour + 1.5), c => scale(dayColor(c.hour), 0.7), 45, 0, [10, 16], 2, 'soft band'),
-      S(4, c => dayColor(c.hour + 3), c => dayColor(c.hour), 50, 1, [8, 12], 1, 'comet'),
+    styles: [
+      { id: 'clock', label: 'Follow the clock', note: 'Updates every 2 minutes while the app is open', step: { ...Z((n, c) => dayPalette(c.hour, n), STATIC, 1, 1), refresh: 120 } },
     ],
   },
   {
-    id: 'neon', name: 'Neon', blurb: 'Magenta and cyan sliding, chasing and shimmering.', base: '#ff00ff',
-    swatch: ['#ff00ff', '#00e0ff', '#8000ff', '#0040ff'],
-    steps: [
-      Z(['#ff00ff', '#00e0ff'], RUN, 55, [8, 12], 3, 'slide', 0),
-      Z(['#00e0ff', '#ff00ff', '#8000ff'], RUN, 66, [6, 10], 2, 'slide back', 1),
-      S(4, '#00e0ff', '#ff00c0', 70, 0, [5, 8], 2, 'comet'),
-      S(3, '#ff00ff', '#0040ff', 75, 1, [4, 7], 1, 'chase'),
-      FX(84, 70, [5, 8], 1, 'bouncing curtain'),
-      FX(91, 60, [3, 5], 1, 'shimmer'),
-      MS(15, '#ff00ff', swell(6), [5, 8], 1, 'streaks'),
+    id: 'neon', name: 'Neon', blurb: 'Magenta and cyan blending slowly.', base: '#ff00ff',
+    swatch: ['#ff00ff', '#8000ff', '#00e0ff'],
+    styles: [
+      { id: 'drift', label: 'Drift', step: Z(['#ff00ff', '#8000ff', '#00e0ff', '#ff00c0'], RUN, 22, 1, 1, '', 0) },
+      { id: 'band', label: 'Band', step: S(10, '#ff00ff', '#00c8ff', 38, 1, 1) },
     ],
   },
   {
-    id: 'rainbow', name: 'Rainbow', blurb: 'The full spectrum flowing, opening and bouncing.', base: '#ff0000',
-    swatch: ['#ff0000', '#ffb000', '#40ff00', '#0040ff', '#c000ff'],
-    steps: [
-      Z(['#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff'], RUN, 55, [8, 14], 3, 'flow', 0),
-      FX(1, 70, [6, 10], 2, 'rainbow flow'),
-      FX(3, 70, [5, 8], 1, 'warm rainbow'),
-      FX(99, 80, [5, 8], 1, 'wedges out'),
-      FX(100, 80, [5, 8], 1, 'wedges in'),
-      FX(97, 80, [6, 9], 1, 'wipes both ways'),
-      MS(16, '#ffffff', swell(6), [5, 8], 1, 'rainbow comets'),
-      Z(['#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff', '#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff'], RUN, 70, [5, 8], 1, 'double', 1),
+    id: 'rainbow', name: 'Rainbow', blurb: 'A smooth rainbow flowing along the bar.', base: '#ff0000',
+    swatch: ['#ff0000', '#ffee00', '#00ff40', '#00c8ff', '#c000ff'],
+    styles: [
+      { id: 'flow', label: 'Flow', step: FX(1, 45, 1) },
+      { id: 'bands', label: '7-colour bands', step: FX(10, 45, 1) },
     ],
   },
-];
+].map(d => ({ ...d, steps: [one(d.styles[0].step)] }));
 
-export const SCENES = DEFS.map(({ id, name, blurb, swatch }) => ({ id, name, blurb, swatch }));
+/** Steps for a scene in a given style (default: the first). */
+function stepsFor(def, style) {
+  const st = def.styles.find(x => x.id === style) || def.styles[0];
+  return [one(st.step)];
+}
+
+export const SCENES = DEFS.map(({ id, name, blurb, swatch, styles }) => ({ id, name, blurb, swatch, styles: styles.map(({ id: sid, label, note }) => ({ id: sid, label, note })) }));
 export const sceneById = id => SCENES.find(s => s.id === id);
 const defById = id => DEFS.find(s => s.id === id);
 
@@ -471,11 +434,11 @@ export function createSceneEngine({
   }
 
   const api = {
-    play(id, { speed: s, brightness: b } = {}) {
+    play(id, { speed: s, brightness: b, style } = {}) {
       const def = defById(id);
       if (!def) throw new Error(`Unknown scene ${id}`);
       api.stop();
-      scene = def;
+      scene = { ...def, steps: stepsFor(def, style) };
       if (s != null) speed = clamp(s, 1, 100);
       if (b != null) brightness = clamp(b, 1, 100);
       step = null;
@@ -511,8 +474,9 @@ function stepModel(s, e, n, speed, c) {
 }
 
 /** (t seconds, out Float32Array(n*3)) → void, linear 0..1 at full brightness. Deterministic. */
-export function scenePreview(id, { n = 73, speed = 50 } = {}) {
-  const def = defById(id) || DEFS[0];
+export function scenePreview(id, { n = 73, speed = 50, style } = {}) {
+  const base = defById(id) || DEFS[0];
+  const def = { ...base, steps: stepsFor(base, style) };
   const rnd = mulberry32(strHash(def.id));
   const c = ctxAt(Date.now());
   const tl = [];

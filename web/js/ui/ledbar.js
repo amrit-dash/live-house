@@ -476,7 +476,24 @@ export function render({ record, driver, ctx }) {
         if (current()?.kind === 'scene') apply({ ...current(), speed: v });
       },
     });
-    const speedWrap = h('div.control-bar', speed);
+    // A scene is one continuous look; themes with alternatives offer styles to pick (never auto-switched).
+    const styleRow = h('div.style-row', { attrs: { role: 'group', 'aria-label': 'Scene style' } });
+    const styleNote = h('p.hint.style-note');
+    const sceneMode = id => ({ kind: 'scene', id, speed: draft.sceneSpeed, style: draft.sceneStyles?.[id] });
+    const paintStyles = m => {
+      const def = m?.kind === 'scene' ? SCENES.find(s => s.id === m.id) : null;
+      const styles = def?.styles || [];
+      const cur = styles.find(x => x.id === m?.style) || styles[0];
+      styleRow.replaceChildren(...(styles.length > 1 ? styles.map(st => chip(st.label, {
+        pressed: st === cur,
+        onclick: () => {
+          draft.sceneStyles = { ...(draft.sceneStyles || {}), [def.id]: st.id }; saveDraft();
+          apply({ ...current(), style: st.id });
+        },
+      })) : []));
+      styleNote.textContent = cur?.note || '';
+    };
+    const speedWrap = h('div.control-bar', styleRow, styleNote, speed);
     const card = (mode, name, blurb, { swatch = null, menu = null } = {}) => {
       const cv = h('canvas.tile-thumb.scene-thumb', { attrs: { 'aria-hidden': 'true' } });
       const st = starButton(mode, name);
@@ -493,7 +510,7 @@ export function render({ record, driver, ctx }) {
       cards.push({ el: el2, st, mode });
       return el2;
     };
-    const grid = h('div.tile-grid.scene-grid', SCENES.map(s => card(() => ({ kind: 'scene', id: s.id, speed: draft.sceneSpeed }), s.name, s.blurb, { swatch: s.swatch })));
+    const grid = h('div.tile-grid.scene-grid', SCENES.map(s => card(() => sceneMode(s.id), s.name, s.blurb, { swatch: s.swatch })));
 
     const saved = store.scenes.filter(s => s.deviceType === TYPE);
     const savedGrid = h('div.tile-grid.scene-grid', saved.map(s => card(() => s.mode, s.name, KIND_LABEL[s.mode.kind], {
@@ -517,6 +534,7 @@ export function render({ record, driver, ctx }) {
       const m = current();
       speedWrap.hidden = m?.kind !== 'scene';
       if (m?.kind === 'scene') speed.set(m.speed ?? draft.sceneSpeed);
+      paintStyles(m);
       for (const c of cards) {
         const mm = c.mode();
         c.el.dataset.active = String(!!m && (m.kind === 'scene' ? mm.kind === 'scene' && mm.id === m.id : modeKey(m) === modeKey(mm)));

@@ -349,7 +349,29 @@ export class ZenggeLink extends EventTarget {
   }
 
   /** Replies carry an 8-byte header whose bytes 4-5 give the payload length. */
+  /**
+   * Big replies (e.g. the 88-byte timers reply) arrive split, mirroring how big writes are split:
+   *   first: 4X SEQ 00 00 TOTAL_HI TOTAL_LO CHUNK+1 FAMILY <chunk>
+   *   next : 4X SEQ 80|00 INDEX LEN <chunk>          (0x80 = last part)
+   * (verified on the bar: `44 36 00 00 00 c7 be 0a`+189 then `44 36 80 01 0a`+10).
+   * Each notification carries one part; rejoin them into a normal single message.
+   */
+  #frag = null;
+  #onFragment(chunk) {
+    const last = (chunk[2] & 0x80) !== 0, index = chunk[3];
+    if (index === 0 && chunk.length >= 8) {
+      this.#frag = { seq: chunk[1], total: (chunk[4] << 8) | chunk[5], family: chunk[7], data: [...chunk.slice(8)] };
+    } else if (this.#frag && chunk[1] === this.#frag.seq && chunk.length >= 5) {
+      this.#frag.data.push(...chunk.slice(5, 5 + chunk[4]));
+    } else { this.#frag = null; return; }
+    if (!last && this.#frag.data.length < this.#frag.total) return;
+    const f = this.#frag; this.#frag = null;
+    const n = f.data.length;
+    this.#onMessage(new Uint8Array([0x00, f.seq, 0x80, 0x00, n >> 8, n & 0xff, (n + 1) & 0xff, f.family, ...f.data]));
+  }
+
   #onChunk(chunk) {
+    if (chunk.length >= 5 && (chunk[0] & 0xf0) === 0x40) { this.#onFragment(chunk); return; }
     const looksLikeHeader = chunk.length >= 8 && chunk[2] === 0x80 && chunk[3] === 0x00;
     if (looksLikeHeader && this.#rx.length && !this.#rxHeaderOk()) this.#rx = [];
     this.#rx.push(...chunk);

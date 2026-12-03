@@ -90,6 +90,9 @@ export const cmd = {
   // "Multi-Color": per-pixel colours + an on-bar animation (decompiled ZENGGE app, e.java):
   //   59 LEN16(=3N+9) RGB×N N_HI N_LO mode speed dir
   // mode: 1 static, 2 running water, 3 strobe, 4 jump, 5 breathe, 6 twinkly. dir: 0/1 reverses.
+  // Measured (modes.json): 2 rotates the list 1 LED per step but draws it MIRRORED (colors[0] at
+  // LED 73) and dir 0 moves toward LED 73; 3 = random-masked frame / dark frame; 4, 5 and 6 all
+  // just blank a random 10-20 % of LEDs each tick. Send colours through zonesForBar() below.
   // (Older code sent the tail as 00 1E = N 30 by mistake, copied from flux_led captures.)
   zones: (colors, transition, speed, dir = 0) => {
     const n = colors.length, len = 9 + n * 3;
@@ -168,6 +171,14 @@ export const cmd = {
 // Historical names kept for stored settings: SCREEN = bar's mic, STRIP = app mic.
 export const LAYOUT = { STRIP: 0x26, SCREEN: 0x27, BAR_MIC: 0x27, APP_MIC: 0x26 };
 export const TRANSITION = { STATIC: 1, RUNNING: 2, STROBE: 3, JUMP: 4, BREATHING: 5, TWINKLE: 6 };
+
+/**
+ * Colours in LED order (colors[0] = LED 1, as painted and as static mode 1 shows them) -> the list
+ * to put in a 59 packet. Running water (2) draws its list mirrored (at start LED k shows
+ * list[N-1-k]), so it is reversed here and the bar starts exactly as painted; dir 0 then runs the
+ * pattern toward LED N, dir 1 toward LED 1. Other modes are not mirrored.
+ */
+export const zonesForBar = (colors, transition) => (transition === TRANSITION.RUNNING ? [...colors].reverse() : colors);
 
 // ---- replies ----
 

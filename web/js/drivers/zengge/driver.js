@@ -1,7 +1,7 @@
 // ZenggeBar: device driver for the ZENGGE LEDnetWF "Symphony" bar.
 // Holds the desired state ({ on, brightness, mode }) and keeps the bar in step with it:
 // latest-wins, at most one resend per 150 ms, power-on guard, scene engine, app-mic volume feed.
-import { cmd, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply } from './protocol.js';
+import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine } from './scenes.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
@@ -303,7 +303,11 @@ export class ZenggeBar extends EventTarget {
       case 'colour': await this.#send(cmd.hsv(m.h, m.s, b)); break;
       case 'effect': await this.#send(cmd.effect(m.n, m.speed, b)); break;
       case 'music': await this.#send(this.#musicPayload(m, b)); break;
-      case 'pixels': await this.#send(cmd.zones(this.#scalePixels(m.colors, b), m.transition ?? 1, m.speed ?? 50, m.dir ? 1 : 0), 'frame'); break;
+      case 'pixels': {
+        const tr = m.transition ?? 1;   // running water is drawn mirrored: zonesForBar reverses it
+        await this.#send(cmd.zones(zonesForBar(this.#scalePixels(m.colors, b), tr), tr, m.speed ?? 50, m.dir ? 1 : 0), 'frame');
+        break;
+      }
       case 'settled': {
         const mode = clampInt(m.mode, 1, 10), usesBg = ![1, 7].includes(mode);
         await this.#send(cmd.settled({

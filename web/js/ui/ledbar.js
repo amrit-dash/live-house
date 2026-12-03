@@ -12,7 +12,7 @@ import {
 } from './components.js';
 import { BarRenderer, drawThumb } from '../core/render.js';
 import { makeSource } from '../drivers/zengge/preview.js';
-import { EFFECTS, FAMILIES, MUSIC, SETTLED, DIY_MODES, musicColours } from '../drivers/zengge/catalog.js';
+import { EFFECTS, FAMILIES, MUSIC, SETTLED, DIY_MODES, ZONE_MOTIONS, zoneMotion, musicColours, catalogEvents } from '../drivers/zengge/catalog.js';
 import { IC_RGB, IC_RGBW, ORDER_RGB, ORDER_RGBW, STRIP_LIMITS } from '../drivers/zengge/protocol.js';
 import { SCENES } from '../drivers/zengge/scenes.js';
 import { audio } from '../core/audio.js';
@@ -25,7 +25,7 @@ const TYPE = 'zengge-bar';
 const TABS = [
   { id: 'scenes', label: 'Scenes', icon: 'scenes', help: 'Animated looks the app plays on the bar. Tap one to start it.' },
   { id: 'colour', label: 'Colour', icon: 'palette', help: 'One solid colour, or a two-colour effect that runs on the bar itself.' },
-  { id: 'effects', label: 'Effects', icon: 'sparkle', help: 'The bar’s 100 built-in effects. Previews are approximate: each effect cycles through colours.' },
+  { id: 'effects', label: 'Effects', icon: 'sparkle', help: 'The bar’s 100 built-in effects. Previews replay camera recordings of the real bar.' },
   { id: 'music', label: 'Music', icon: 'music', help: 'The bar reacts to sound, from its own microphone or from this device’s.' },
   { id: 'custom', label: 'Custom', icon: 'brush', help: 'Paint individual LEDs, or build a programme the bar plays by itself.' },
 ];
@@ -40,10 +40,8 @@ const PROBES = [
   { name: 'brightness3B01', label: 'Brightness only (3B 01)', what: 'Dims without changing the effect.' },
   { name: 'candle39', label: 'Candle flicker (39)', what: 'Built-in candle mode.' },
 ];
-const MOTIONS = [
-  { id: 1, label: 'Still' }, { id: 2, label: 'Flow' }, { id: 3, label: 'Flash' },
-  { id: 4, label: 'Jump' }, { id: 5, label: 'Breathe' }, { id: 6, label: 'Twinkle' },
-];
+// Zones motions that look distinct on the bar (4 jump / 5 breathe / 6 twinkle are one look: Sparkle).
+const MOTIONS = ZONE_MOTIONS.map(({ id, label }) => ({ id, label }));
 const DIRS = [{ id: 0, label: 'Forward' }, { id: 1, label: 'Reverse' }];
 const KIND_LABEL = {
   scene: 'Scene', colour: 'Solid colour', effect: 'Built-in effect', music: 'Music', settled: 'Two-colour effect',
@@ -165,7 +163,7 @@ export function render({ record, driver, ctx }) {
   /* ---------- section tabs ---------- */
   let tab = store.ui.tabs[record.id] || TAB_OF[current()?.kind] || 'scenes';
   const tabBtns = TABS.map(t => h('button.sec-tab', {
-    type: 'button', attrs: { role: 'tab', 'aria-selected': String(t.id === tab), 'aria-controls': 'dev-panel' },
+    type: 'button', title: t.label, attrs: { role: 'tab', 'aria-label': t.label, 'aria-selected': String(t.id === tab), 'aria-controls': 'dev-panel' },
     onclick: () => setTab(t.id),
   }, icon(t.icon, { size: 20 }), h('span', t.label)));
   const tabbar = h('nav.sec-tabs', { attrs: { role: 'tablist', 'aria-label': 'Sections' } }, tabBtns);
@@ -310,10 +308,11 @@ export function render({ record, driver, ctx }) {
         break;
       }
       case 'pixels': {
-        const motion = segmented(MOTIONS, m.transition ?? 1, id => applyNow({ ...current(), transition: id }), { label: 'Motion', cls: 'seg-wrap' });
+        const tr = zoneMotion(m.transition ?? 1);
+        const motion = segmented(MOTIONS, tr, id => { draft.pixels.transition = id; applyNow({ ...current(), transition: id }); }, { label: 'Motion', cls: 'seg-wrap' });
         add(motion);
-        if ((m.transition ?? 1) !== 1) add(speedSlider(m.speed, v => { draft.pixels.speed = v; apply({ ...current(), speed: v }); }));
-        if (m.transition === 2 || m.transition === 4) {
+        if (tr !== 1) add(speedSlider(m.speed, v => { draft.pixels.speed = v; apply({ ...current(), speed: v }); }));
+        if (tr === 2) {
           const dir = segmented(DIRS, m.dir ? 1 : 0, id => { draft.pixels.dir = id; applyNow({ ...current(), dir: id }); }, { label: 'Direction' });
           nowUpdaters.push(mm => dir.set(mm.dir ? 1 : 0));
           add(dir);
@@ -626,7 +625,7 @@ export function render({ record, driver, ctx }) {
         subHead('Two-colour effects', 'Run on the bar itself with a foreground and background colour. Brightness scales both.'),
         h('div.control-bar.two-controls', h('div.colour-pair', fg, bg, swap), speed, dirWrap),
         grid,
-        h('p.hint', 'Solid ignores speed and background; Breathing ignores the background; Breathing and Flash have no direction.')),
+        h('p.hint', 'Colour wipe ignores speed and background; Slow fade-in ignores the background; Slow fade-in and Flash have no direction.')),
       sync,
       destroy: thumbs.destroy,
     };
@@ -813,10 +812,10 @@ export function render({ record, driver, ctx }) {
       const grid = h('div.tile-grid.fx-grid', list.map(p => {
         const mode = () => ({ ...m, pattern: p.pattern, bg: m.display === 'strip' ? [...m.fg] : m.bg });
         const thumb = h('canvas.tile-thumb', { attrs: { 'aria-hidden': 'true' } });
-        const tag = m.display === 'strip' ? (p.colour ? 'Uses your colour' : 'Own colours') : (p.column ? 'Your column colour' : 'Own column colours');
+        const tag = p.sameAs ? `Same look as #${p.sameAs}` : m.display === 'strip' ? (p.colour ? 'Uses your colour' : 'Own colours') : (p.column ? 'Your column colour' : 'Own column colours');
         const star = starButton(mode, `${m.source === 'app' ? 'Device mic' : 'Bar mic'} · ${p.label}`);
         const wrap = h('div.tile.fx-tile',
-          h('button.tile-main', { type: 'button', onclick: () => { lastPattern = p.pattern; update({ pattern: p.pattern }, true); build(); } },
+          h('button.tile-main', { type: 'button', title: p.desc || p.label, onclick: () => { lastPattern = p.pattern; update({ pattern: p.pattern }, true); build(); } },
             thumb,
             h('span.tile-body', h('span.tile-name', h('span.fx-num', String(p.pattern)), p.label), h('span.tile-desc', tag)),
             h('span.badge', 'Playing')),
@@ -1033,10 +1032,13 @@ export function render({ record, driver, ctx }) {
     const speed = slider({ label: 'Motion speed', min: 1, max: 100, value: px.speed, onInput: v => { px.speed = v; saveDraft(); sendLive(); } });
     const dirSeg = segmented(DIRS, px.dir ? 1 : 0, id => { px.dir = id; changedPx(); }, { label: 'Direction' });
     const dirWrap = h('div.field-wrap', h('span.field-label', 'Direction'), dirSeg, h('small.hint', 'Forward runs from LED 1 towards the far end.'));
+    px.transition = zoneMotion(px.transition ?? 1);
+    const motionHint = h('small.hint');
     const motion = segmented(MOTIONS, px.transition, id => { px.transition = id; paintMotion(); changedPx(); }, { label: 'Motion', cls: 'seg-wrap' });
     const paintMotion = () => {
       speed.hidden = px.transition === 1;
-      dirWrap.hidden = !(px.transition === 2 || px.transition === 4);
+      dirWrap.hidden = px.transition !== 2;
+      motionHint.textContent = ZONE_MOTIONS.find(x => x.id === px.transition)?.desc || '';
     };
     paintMotion();
     paintSwatchState();
@@ -1066,6 +1068,7 @@ export function render({ record, driver, ctx }) {
           h('section.card',
             h('div.card-head', h('h3.sub-title', 'Motion'), h('span.hint', 'Runs on the bar')),
             motion,
+            motionHint,
             speed,
             dirWrap,
             h('button.btn.wide', { type: 'button', onclick: async () => {
@@ -1322,11 +1325,15 @@ export function render({ record, driver, ctx }) {
   function frame(ts) {
     const st = driver.state || {};
     const count = n();
-    const k = modeKey(st.mode) + count;
-    if (k !== srcKey) { srcKey = k; src = st.mode ? makeSource(st.mode, { n: count, audio }) : null; buf = new Float32Array(count * 3); }
+    // Nothing known on the bar yet (fresh record, or adopted from a mode we can't read back, e.g.
+    // zones): while painting, preview the paint so the stage isn't black.
+    const painting = tab === 'custom' && draft.customTab === 'paint';
+    const mode = st.mode || (painting ? draft.pixels : null);
+    const k = modeKey(mode) + count;
+    if (k !== srcKey) { srcKey = k; src = mode ? makeSource(mode, { n: count, audio }) : null; buf = new Float32Array(count * 3); }
     const t = reduceMotion.matches ? 1.3 : ts / 1000;
     if (src) src(t, buf); else buf.fill(0);
-    const g = st.on ? (st.brightness ?? 100) / 100 : 0;
+    const g = st.on || (!st.mode && painting) ? (st.brightness ?? 100) / 100 : 0;
     if (g !== 1) for (let i = 0; i < buf.length; i++) buf[i] *= g;
     renderer.draw(buf);
     if (nowThumb && nowThumb.isConnected && ts - lastNow > 100) { lastNow = ts; drawThumb(nowThumb, buf, flip()); }
@@ -1338,6 +1345,8 @@ export function render({ record, driver, ctx }) {
   on(driver, 'status', updateHeader);
   on(driver, 'barstate', paintDevice);
   on(ctx.app, 'change', updateHeader);
+  // Measured names / clips arrive after first paint: rebuild what shows them.
+  on(catalogEvents, 'ready', () => { srcKey = ''; showPanel(); paintNow(true); paintFavs(); paintRecent(); });
 
   updateHeader();
   showPanel();

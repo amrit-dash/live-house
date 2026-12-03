@@ -311,7 +311,7 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
 .seg::after { content: ""; position: absolute; inset: -3px 0; }
 .seg[aria-selected="true"] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
 @media (hover: hover) { .seg:hover:not([aria-selected="true"]) { color: var(--text); } }
-.segmented.seg-wrap { display: grid; grid-template-columns: repeat(3, 1fr); }
+.segmented.seg-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
 .segmented.seg-inline { align-self: flex-start; min-width: min(100%, 340px); }
 
 /* power */
@@ -475,6 +475,11 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
   font-size: var(--fs-15); font-weight: var(--w-bold); white-space: nowrap;
   transition: background-color .15s, color .15s;
 }
+/* All five tabs always fit: shrink, then stack icon over label, then icons only. */
+.sec-tab { flex: 1 1 0; min-width: 0; padding: 0 var(--s3); }
+.sec-tab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container devmain (max-width: 600px) { .sec-tab { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: var(--fs-12); } }
+@container devmain (max-width: 300px) { .sec-tab > span { display: none; } }
 .sec-tab[aria-selected="true"] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .sec-tab[aria-selected="true"] .icon { color: var(--on); }
 @media (hover: hover) { .sec-tab:hover:not([aria-selected="true"]) { color: var(--text); background: color-mix(in srgb, var(--raised) 50%, transparent); } }

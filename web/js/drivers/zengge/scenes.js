@@ -1,16 +1,20 @@
 // Built-in dynamic scenes.
 //
 // A scene is a weighted list of steps. The engine plays one step for a random time in its
-// [min, max] window, then picks a different step, so a scene keeps changing how it moves:
-//   zones  - a 73-LED palette on the bar with transition 1 static / 2 running / 3 strobe
-//   effect - one of the bar's built-in animations (centre-out, ends-in, wipes, twinkle, ...)
-//   music  - an app-mic music pattern fed with a synthetic volume curve (flicker, swell, beat,
-//            siren, lightning ...), streamed by the engine at 25 Hz
+// [min, max] window, then picks a different step, so a scene keeps changing how it moves.
+// Every step uses only behaviour confirmed on camera (web/data/*.json):
+//   zones   - 73 colours (LED order) on the bar: 1 still, 2 running (either direction), 3 strobe
+//   settled - a two-colour mode (41): comet, soft band, theatre chase, half-bar band, stacking dot…
+//   effect  - a built-in animation (42): curtains, bouncing dots, wipes, shimmer 87-92 …
+//   music   - an app-mic music pattern (73) fed with a synthetic volume curve at 25 Hz: strip
+//             sparkle / bursts / comets, or the light-screen centre-out VU (fg peak dots, bg columns)
 // Hard cuts between steps are hidden by a 120 ms bridge frame in the scene's base colour (or by
 // dropping the volume to 0 when leaving a music step).
 //
-// scenePreview(id) draws an approximation of the same steps on its own deterministic clock.
-import { TRANSITION } from './protocol.js';
+// scenePreview(id) draws the same steps with the measured models in models.js on its own
+// deterministic clock.
+import { TRANSITION, zonesForBar } from './protocol.js';
+import { effectModel, musicModel, settledModel, zonesModel, mulberry32 } from './models.js';
 
 const STATIC = TRANSITION.STATIC, RUN = TRANSITION.RUNNING, STROBE = TRANSITION.STROBE;
 const BRIDGE_MS = 120;
@@ -26,20 +30,17 @@ const clamp01 = x => clamp(x, 0, 1);
 const smooth = t => t * t * (3 - 2 * t);
 const hex = h => (typeof h === 'string' ? [0, 2, 4].map(i => parseInt(h.slice(1 + i, 3 + i), 16)) : h);
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-const hash2 = (a, b) => hash(a * 12.9898 + b * 78.233);
 /** Smooth non-periodic noise in [-1, 1]. */
 const N = (x, seed = 0) => {
   const i = Math.floor(x), f = x - i;
   return lerp(hash(i + seed * 7919.3), hash(i + 1 + seed * 7919.3), smooth(f)) * 2 - 1;
 };
-
 /** Periodic value noise over [0, period): wraps seamlessly so running water has no seam. */
 function loopNoise(x, period, seed = 0) {
   const i = Math.floor(x), f = x - i;
   const a = hash(((i % period) + period) % period + seed * 97), b = hash((((i + 1) % period) + period) % period + seed * 97);
   return lerp(a, b, smooth(f));
 }
-
 /** Seamless gradient through colour stops (the last blends back into the first). */
 export function loopGradient(stops, n) {
   const cs = stops.map(hex);
@@ -48,7 +49,6 @@ export function loopGradient(stops, n) {
     return mix(cs[k % cs.length], cs[(k + 1) % cs.length], smooth(x - k));
   });
 }
-
 function hsv(h, s = 1, v = 1) {
   h = ((h % 360) + 360) % 360 / 60;
   const i = Math.floor(h), f = h - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
@@ -56,34 +56,8 @@ function hsv(h, s = 1, v = 1) {
   return c.map(x => Math.round(x * 255));
 }
 
-// ---------- measured bar timings (log-interpolated) ----------
-const RUN_TABLE = [[1, 1.9], [25, 3.16], [50, 5.91], [75, 16.12], [100, 55.43]];
-const STROBE_TABLE = [[1, 3.58], [50, 1.07], [100, 0.068]];
-function logInterp(tab, x) {
-  x = clamp(x, tab[0][0], tab[tab.length - 1][0]);
-  for (let i = 0; i < tab.length - 1; i++) {
-    const x0 = tab[i][0], y0 = tab[i][1], x1 = tab[i + 1][0], y1 = tab[i + 1][1];
-    if (x <= x1) return Math.exp(Math.log(y0) + (Math.log(y1) - Math.log(y0)) * ((x - x0) / (x1 - x0)));
-  }
-  return tab[tab.length - 1][1];
-}
-const runSpeed = s => logInterp(RUN_TABLE, s);
-const strobePeriod = s => logInterp(STROBE_TABLE, s);
-// App-mic volume → LEDs lit (measured on 73 LEDs; non-linear).
-const VOL_TABLE = [[0, 0], [25, 15], [50, 15], [75, 61], [100, 73]];
-function volLeds(v, n) {
-  v = clamp(v, 0, 100);
-  for (let i = 0; i < VOL_TABLE.length - 1; i++) {
-    if (v <= VOL_TABLE[i + 1][0]) {
-      const f = (v - VOL_TABLE[i][0]) / (VOL_TABLE[i + 1][0] - VOL_TABLE[i][0]);
-      return lerp(VOL_TABLE[i][1], VOL_TABLE[i + 1][1], f) * n / 73;
-    }
-  }
-  return n;
-}
-
 // ---------- speed setting ----------
-// Scene speed 1-100 (50 = as designed) scales the bar speed of each step, the step durations and
+// Scene speed 1-100 (50 = as designed) scales each step's speed byte, the step durations and
 // the volume curves' clock.
 const speedMul = s => 0.4 + 1.2 * clamp(s, 1, 100) / 100;      // 50 → 1
 const durMul = s => 1.6 - 1.2 * clamp(s, 1, 100) / 100;        // 50 → 1, 100 → 0.4
@@ -96,7 +70,6 @@ export const DAY_KEYS = [
   [6.0, '#78c4ff'], [8.5, '#a8d8ff'], [10.5, '#dcefff'], [12.0, '#ffffff'], [14.5, '#fff3d6'],
   [16.5, '#ffe08a'], [18.5, '#ffb030'], [20.0, '#ff6a10'], [21.5, '#ff3000'], [24.0, '#ff2200'],
 ].map(([h, c]) => [h, hex(c)]);
-
 export function dayColor(hour) {
   hour = ((hour % 24) + 24) % 24;
   for (let i = 0; i < DAY_KEYS.length - 1; i++) {
@@ -111,36 +84,28 @@ export function dayPalette(hour, n) {
   return loopGradient([a, mix(a, b, 0.5), b, c], n);
 }
 
-// ---------- palettes (functions of n) ----------
+// ---------- palettes (functions of n, LED order) ----------
 const fireRow = n => Array.from({ length: n }, (_, i) => {
   const h = clamp01(loopNoise(i / n * 9, 9, 1) * 0.7 + loopNoise(i / n * 23, 23, 2) * 0.4 - 0.05);
-  return h < 0.35 ? mix([0x28, 0, 0], [255, 45, 0], h / 0.35)
-    : h < 0.75 ? mix([255, 45, 0], [255, 150, 0], (h - 0.35) / 0.4)
-      : mix([255, 150, 0], [255, 225, 110], (h - 0.75) / 0.25);
+  return h < 0.35 ? mix([0x60, 0, 0], [255, 40, 0], h / 0.35)
+    : h < 0.75 ? mix([255, 40, 0], [255, 140, 0], (h - 0.35) / 0.4)
+      : mix([255, 140, 0], [255, 220, 90], (h - 0.75) / 0.25);
 });
 const forestRow = n => Array.from({ length: n }, (_, i) => {
   const leaf = loopNoise(i / n * 7, 7, 3), sun = Math.pow(loopNoise(i / n * 4, 4, 4), 3);
-  return mix(mix([0, 60, 8], [40, 170, 20], leaf), [255, 220, 120], clamp01(sun * 0.9));
+  return mix(mix([0, 110, 10], [60, 220, 20], leaf), [255, 220, 90], clamp01(sun * 0.9));
 });
 const stormBase = n => Array.from({ length: n }, (_, i) => {
   const d = loopNoise(i / n * 5, 5, 7) * 0.7 + loopNoise(i / n * 13, 13, 8) * 0.3;
-  return mix([2, 4, 20], [15, 25, 70], d);
+  return d > 0.78 ? mix([90, 110, 255], [230, 235, 255], (d - 0.78) / 0.22) : mix([5, 10, 80], [40, 60, 200], d / 0.78);
 });
-const stormFlash = n => Array.from({ length: n }, (_, i) => {
-  const d = loopNoise(i / n * 6, 6, 9);
-  return d > 0.7 ? mix([110, 125, 190], [220, 230, 255], (d - 0.7) / 0.3) : mix([30, 40, 100], [60, 75, 150], d / 0.7);
-});
+const blocks = (list, size) => n => Array.from({ length: n }, (_, i) => hex(list[Math.floor(i / size) % list.length]));
 const halves = (a, b) => n => Array.from({ length: n }, (_, i) => hex(i < n / 2 ? a : b));
-const redWhiteCentre = n => Array.from({ length: n }, (_, i) => {
-  const d = Math.abs(i - (n - 1) / 2) / (n / 2);
-  return mix([255, 255, 255], [255, 0, 0], smooth(clamp01((d - 0.08) / 0.25)));
-});
 const stops = list => n => loopGradient(list, n);
-const rotated = (fn, k) => n => { const p = fn(n); return p.map((_, i) => p[(i + k) % n]); };
 
 // ---------- volume curves: (t seconds, seed) → v 0..100 ----------
-// The bar's response is non-linear (v 50 → 15 LEDs, 75 → 61, 100 → 73), so curves meant for
-// volume bars live mostly in 55..100.
+// The bar smooths the level (EMA ~0.3 s): VU patterns follow sustained level (held 100 lights
+// ~62 %), flash / burst / sparkle patterns fire on each rise.
 function spikes(t, slot, p, decay, seed) {
   let v = 0;
   const k0 = Math.floor(t / slot);
@@ -152,142 +117,172 @@ function spikes(t, slot, p, decay, seed) {
   }
   return v;
 }
-const flick = () => (t, s) => 74 + 13 * N(2.2 * t, s) + 9 * N(7.3 * t, s + 1) + 16 * spikes(t, 0.35, 0.3, 0.12, s);
-const ember = () => (t, s) => 30 + 10 * N(1.3 * t, s) + 68 * spikes(t, 0.4, 0.3, 0.18, s + 3);
-const swell = T => (t, s) => 55 + 42 * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / T)) + 4 * N(1.7 * t, s);
+/** Flames: high, restless level with sudden licks. */
+const flames = () => (t, s) => clamp(50 + 22 * N(1.9 * t, s) + 10 * N(6.1 * t, s + 1) + 55 * spikes(t, 0.28, 0.5, 0.12, s), 0, 100);
+const candle = () => (t, s) => clamp(48 + 14 * N(1.6 * t, s) + 8 * N(6 * t, s + 5) + 30 * spikes(t, 0.5, 0.35, 0.15, s), 0, 100);
+/** Kicks: sharp rises the flash / burst / sparkle patterns fire on. */
 const beat = bpm => (t, s) => {
-  const p = 60 / bpm, ph = ((t % p) + p) % p, ph2 = (((t + p / 2) % p) + p) % p;
-  return 30 + 70 * Math.exp(-ph / 0.11) + 22 * Math.exp(-ph2 / 0.07) + 5 * N(3 * t, s);
+  const p = 60 / bpm, ph = ((t % p) + p) % p;
+  return 100 * Math.exp(-ph / 0.09) + 8 * N(3 * t, s);
 };
-const siren = f => t => { const x = (t * f) % 1; return 25 + 75 * (1 - Math.abs(x * 2 - 1)); };
+const pulses = (rate, p = 0.6) => (t, s) => 100 * spikes(t, 1 / rate, p, 0.08, s);
+const swell = T => (t, s) => 62 + 36 * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / T)) + 4 * N(1.7 * t, s);
+const siren = f => t => { const x = (t * f) % 1; return 45 + 55 * (1 - Math.abs(x * 2 - 1)); };
 const bolt = () => (t, s) => {
-  let v = 5 + 4 * N(0.7 * t, s);
-  const slot = 0.5, k0 = Math.floor(t / slot);
+  let v = 10 + 6 * N(0.7 * t, s);
+  const slot = 0.6, k0 = Math.floor(t / slot);
   for (let k = k0 - 2; k <= k0; k++) {
-    if (hash(k * 1.91 + s * 17.3) < 0.1) {
+    if (hash(k * 1.91 + s * 17.3) < 0.22) {
       const cnt = 2 + Math.floor(hash(k * 7.7 + s) * 3);
       let off = k * slot;
       for (let j = 0; j < cnt; j++) {
         const d = t - off;
-        if (d >= 0) { const a = 100 * Math.exp(-d / 0.06); if (a > v) v = a; }
-        off += 0.06 + 0.1 * hash(k + j * 3.3 + s);
+        if (d >= 0) { const a = 100 * Math.exp(-d / 0.12); if (a > v) v = a; }
+        off += 0.08 + 0.12 * hash(k + j * 3.3 + s);
       }
     }
   }
   return v;
 };
-const candle = () => (t, s) => 60 + 12 * N(3 * t, s) + 8 * N(11 * t, s + 5);
 
 // ---------- step builders ----------
 const span = d => (Array.isArray(d) ? d : [d, d * 1.25]);
-const Z = (palette, transition, speed, dur, w = 1, label = '') =>
-  ({ kind: 'zones', palette: Array.isArray(palette) ? stops(palette) : palette, transition, speed, dur: span(dur), w, label });
-const FX = (n, speed, dur, w = 1) => ({ kind: 'effect', n, speed, dur: span(dur), w, label: `effect ${n}` });
-const M = (pattern, fg, bg, curve, dur, w = 1, label = '') =>
-  ({ kind: 'music', pattern, fg, bg, curve, dur: span(dur), w, label: label || `music ${pattern}` });
-
-const randomHueFg = { random: 'hue' };
+/** Zones: palette in LED order; dir 0 runs toward LED 73 (the driver mirrors the list for us). */
+const Z = (palette, transition, speed, dur, w = 1, label = '', dir = 0) =>
+  ({ kind: 'zones', palette: Array.isArray(palette) ? stops(palette) : palette, transition, speed, dir, dur: span(dur), w, label });
+/** Two-colour mode (41). */
+const S = (mode, fg, bg, speed, dir, dur, w = 1, label = '') => ({ kind: 'settled', mode, fg, bg, speed, dir, dur: span(dur), w, label: label || `two-colour ${mode}` });
+const FX = (n, speed, dur, w = 1, label = '') => ({ kind: 'effect', n, speed, dur: span(dur), w, label: label || `effect ${n}` });
+/** Light bar music pattern: one colour (the bar reads the BG slot; sent in both). */
+const MS = (pattern, colour, curve, dur, w = 1, label = '') =>
+  ({ kind: 'music', display: 'strip', pattern, fg: colour, bg: colour, curve, dur: span(dur), w, label: label || `music ${pattern}` });
+/** Light screen music pattern: fg = peak dots, bg = column colour (19-24, 28-30). */
+const MV = (pattern, fg, bg, curve, dur, w = 1, label = '') =>
+  ({ kind: 'music', display: 'screen', pattern, fg, bg, curve, dur: span(dur), w, label: label || `vu ${pattern}` });
+const randomHue = { random: 'hue' };
+const randomHueDim = { random: 'hue2' };
 
 const DEFS = [
   {
-    id: 'fire', name: 'Fire', blurb: 'Flames that leap, flicker and burst along the bar.', base: '#ff2d00',
-    swatch: ['#280000', '#ff2d00', '#ff9600', '#ffe16e'],
+    id: 'fire', name: 'Fire', blurb: 'Flames rising from the centre, licking comets and rolling embers.', base: '#ff3000',
+    swatch: ['#ff2000', '#ff7000', '#ffc000', '#ffe080'],
     steps: [
-      M(5, '#ff5a00', '#400800', flick(), [8, 14], 3, 'sparks'),
-      M(9, '#ff9600', '#300400', flick(), [6, 10], 3, 'flame bar'),
-      Z(fireRow, RUN, 92, [5, 8], 2, 'rolling flames'),
-      M(2, '#ff7800', '#3a0500', flick(), [5, 8], 1, 'flicker'),
-      M(13, '#ffb400', '#500a00', ember(), [4, 6], 1, 'ember bursts'),
-      FX(8, 60, [3, 4], 0.4),
+      MV(28, '#ffd040', '#ff3000', flames(), [10, 16], 3, 'flames from the centre'),
+      S(4, '#ffb000', '#ff2000', 62, 0, [6, 10], 2, 'licking comet'),
+      S(10, '#ffd060', '#c01800', 55, 1, [6, 10], 2, 'heat wave'),
+      Z(fireRow, RUN, 62, [8, 12], 2, 'rolling flames', 0),
+      Z(fireRow, RUN, 50, [6, 10], 1, 'flames back', 1),
+      MS(6, '#ffc000', pulses(3.5), [5, 8], 1, 'sparks'),
+      FX(8, 70, [5, 8], 1, 'red-yellow flow'),
     ],
   },
   {
-    id: 'ocean', name: 'Ocean', blurb: 'Deep blue swells, foam and glints of light.', base: '#0077c8',
-    swatch: ['#001a78', '#0077c8', '#9fe6ff', '#00a0d0'],
+    id: 'ocean', name: 'Ocean', blurb: 'Rolling blue swells, foam crests and glinting water.', base: '#0060ff',
+    swatch: ['#0020c0', '#0080ff', '#00d0ff', '#b0f0ff'],
     steps: [
-      Z(['#001a78', '#0077c8', '#9fe6ff', '#00a0d0', '#002a90'], RUN, 22, [15, 25], 3, 'swell'),
-      M(10, '#9fe6ff', '#0050b0', swell(7), [12, 18], 2, 'tide'),
-      FX(92, 30, [6, 10], 1),
-      M(4, '#9fe6ff', '#001a78', swell(5), [8, 12], 1, 'glints'),
+      Z(['#0018b0', '#0070ff', '#00d0ff', '#80f0ff', '#0040e0'], RUN, 45, [10, 16], 3, 'swell', 0),
+      Z(['#0030ff', '#00b0ff', '#0018a0', '#00e0e0'], RUN, 35, [8, 12], 2, 'undertow', 1),
+      S(10, '#60e8ff', '#0030d0', 58, 0, [6, 10], 2, 'wave'),
+      S(4, '#e0f8ff', '#0050e0', 66, 1, [5, 8], 2, 'foam crest'),
+      FX(81, 70, [5, 8], 1, 'tide (curtain)'),
+      FX(88, 60, [4, 6], 1, 'glints'),
+      MS(15, '#80e8ff', swell(6), [6, 9], 1, 'surf'),
     ],
   },
   {
-    id: 'aurora', name: 'Aurora', blurb: 'Green and violet ribbons drifting and shimmering.', base: '#00b0a0',
-    swatch: ['#00ff78', '#00b0a0', '#6a00ff', '#00d060'],
+    id: 'aurora', name: 'Aurora', blurb: 'Green and violet ribbons drifting both ways across the sky.', base: '#00e070',
+    swatch: ['#00ff70', '#00c0a0', '#8000ff', '#3000c0'],
     steps: [
-      Z(['#00ff78', '#00b0a0', '#6a00ff', '#05001a', '#00d060'], RUN, 6, [20, 30], 3, 'ribbons'),
-      Z(['#00d060', '#05001a', '#6a00ff', '#00b0a0', '#00ff78'], RUN, 14, [15, 15], 2, 'ribbons reversed'),
-      M(16, '#00ff78', '#12003a', swell(11), [10, 15], 1.5, 'streaks'),
-      M(4, '#6a00ff', '#001a10', ember(), [8, 8], 1, 'shimmer'),
+      Z(['#00ff70', '#00c0a0', '#7000ff', '#00ff40', '#2000c0'], RUN, 40, [10, 16], 3, 'ribbons', 0),
+      Z(['#00e0a0', '#8000ff', '#00ff60', '#4000e0'], RUN, 48, [8, 12], 2, 'ribbons back', 1),
+      S(10, '#00ff80', '#5000d0', 55, 1, [6, 10], 2, 'curtain of light'),
+      S(5, '#a000ff', '#00c070', 52, 0, [6, 9], 1, 'violet band'),
+      FX(33, 65, [5, 8], 1, 'cyan opens on magenta'),
+      MS(15, '#60ff90', swell(9), [6, 9], 1, 'streamers'),
     ],
   },
   {
-    id: 'sunset', name: 'Sunset', blurb: 'Reds, oranges and pinks melting into violet.', base: '#ff8a00',
-    swatch: ['#ff2a00', '#ff8a00', '#ff2d6e', '#8a00c8'],
+    id: 'sunset', name: 'Sunset', blurb: 'Gold, coral and violet sliding past a glowing sun.', base: '#ff6000',
+    swatch: ['#ff2000', '#ff8000', '#ff2a6e', '#a000c0'],
     steps: [
-      Z(['#ff2a00', '#ff8a00', '#ff2d6e', '#8a00c8'], RUN, 5, [30, 30], 3, 'drift'),
-      Z(rotated(stops(['#ff2a00', '#ff8a00', '#ff2d6e', '#8a00c8']), 36), STATIC, 50, [20, 20], 2, 'still'),
-      M(12, '#ffb030', '#8a00c8', swell(13), [12, 12], 1, 'glow'),
-      Z(['#ff5a00', '#ffb030', '#ff2d6e'], RUN, 10, [20, 20], 2, 'golden'),
+      Z(['#ff2000', '#ff7000', '#ff2a6e', '#a000c0', '#ff9000'], RUN, 38, [10, 16], 3, 'drift', 1),
+      Z(['#ffa000', '#ff3060', '#ff5000', '#c000a0'], RUN, 42, [8, 12], 2, 'drift back', 0),
+      S(10, '#ffb030', '#e01050', 50, 0, [6, 10], 2, 'glow'),
+      S(4, '#ffd060', '#ff3000', 58, 1, [5, 8], 2, 'last light'),
+      FX(8, 60, [5, 8], 1, 'golden flow'),
+      MV(28, '#ffe080', '#ff4000', swell(7), [8, 12], 1, 'sun from the centre'),
     ],
   },
   {
-    id: 'forest', name: 'Forest', blurb: 'Leaf greens with dapples of sunlight and fireflies.', base: '#28aa14',
-    swatch: ['#003c08', '#28aa14', '#ffdc78', '#b4e650'],
+    id: 'forest', name: 'Forest', blurb: 'Leaf greens, rays of sun and fireflies.', base: '#20c020',
+    swatch: ['#008010', '#30d020', '#c0ff40', '#ffe070'],
     steps: [
-      Z(forestRow, RUN, 8, [20, 30], 3, 'canopy'),
-      M(4, '#ffdc78', '#0a5a0a', ember(), [8, 12], 2, 'fireflies'),
-      FX(87, 15, [5, 5], 0.5),
-      Z(['#0a5a0a', '#50c81e', '#b4e650'], RUN, 3, [20, 20], 2, 'meadow'),
+      Z(forestRow, RUN, 36, [10, 16], 3, 'canopy', 0),
+      Z(forestRow, RUN, 30, [8, 12], 1, 'breeze back', 1),
+      S(10, '#ffe070', '#108010', 52, 0, [6, 10], 2, 'sun ray'),
+      S(3, '#c0ff40', '#0a7010', 60, 1, [5, 8], 2, 'rustling leaves'),
+      MS(5, '#40ff40', beat(100), [6, 10], 2, 'fireflies'),
+      FX(11, 60, [5, 8], 1, 'green-cyan flow'),
     ],
   },
   {
     id: 'police', name: 'Police', blurb: 'Red and blue flashing, sweeping and wailing.', base: '#0028ff',
     swatch: ['#ff0000', '#0028ff', '#ff0000', '#0028ff'],
     steps: [
-      Z(halves('#ff0000', '#0028ff'), STROBE, 70, [4, 4], 2, 'flash'),
-      Z(halves('#0028ff', '#ff0000'), STROBE, 70, [4, 4], 2, 'flash swapped'),
-      M(7, '#ff0000', '#0028ff', siren(4), [5, 5], 1.5, 'wail'),
-      Z(['#ff0000', '#ff0000', '#000000', '#0028ff', '#0028ff', '#000000'], RUN, 96, [3, 3], 1.5, 'sweep'),
-      FX(16, 100, [3, 3], 1),
+      Z(halves('#ff0000', '#0028ff'), STROBE, 78, [3, 5], 2, 'flash'),
+      Z(blocks(['#ff0000', '#0028ff'], 9), RUN, 85, [3, 5], 2, 'sweep', 0),
+      Z(blocks(['#0028ff', '#ff0000'], 9), RUN, 85, [3, 5], 2, 'sweep back', 1),
+      S(8, '#ff0000', '#0028ff', 85, 0, [3, 5], 2, 'flicker'),
+      S(5, '#ff0000', '#0028ff', 80, 1, [3, 5], 1, 'half and half'),
+      MV(28, '#ffffff', '#ff0000', siren(1.6), [4, 6], 1, 'wail'),
     ],
   },
   {
     id: 'ambulance', name: 'Ambulance', blurb: 'Red and white beacons racing and flashing.', base: '#ff0000',
-    swatch: ['#ff0000', '#ffffff', '#ff0000', '#280000'],
+    swatch: ['#ff0000', '#ffffff', '#ff0000', '#600000'],
     steps: [
-      Z(['#ff0000', '#ff0000', '#ffffff', '#280000'], RUN, 95, [5, 5], 2, 'beacons'),
-      FX(98, 90, [4, 4], 1),
-      FX(97, 90, [4, 4], 1),
-      Z(redWhiteCentre, STROBE, 85, [3, 3], 1.5, 'flash'),
+      Z(blocks(['#ff0000', '#ff0000', '#ffffff'], 6), RUN, 88, [4, 6], 2, 'beacons', 0),
+      Z(blocks(['#ffffff', '#ff0000', '#ff0000'], 6), RUN, 88, [4, 6], 2, 'beacons back', 1),
+      S(8, '#ffffff', '#ff0000', 88, 0, [3, 5], 2, 'flash'),
+      S(3, '#ffffff', '#ff0000', 85, 1, [3, 5], 1, 'chase'),
+      FX(35, 80, [4, 6], 1, 'red on white curtain'),
+      Z(halves('#ff0000', '#ffffff'), STROBE, 80, [3, 4], 1, 'strobe'),
     ],
   },
   {
-    id: 'storm', name: 'Storm', blurb: 'Rolling clouds split by lightning.', base: '#0f1946',
-    swatch: ['#0f1946', '#3c4c9c', '#dce6ff', '#6478c8'],
+    id: 'storm', name: 'Storm', blurb: 'Rolling clouds, wind and lightning bursting from the centre.', base: '#1830c0',
+    swatch: ['#0a1480', '#3050ff', '#c8d8ff', '#ffffff'],
     steps: [
-      Z(stormBase, RUN, 12, [8, 15], 3, 'clouds'),
-      M(13, '#dce6ff', '#081236', bolt(), [10, 20], 3, 'lightning'),
-      Z(stormFlash, STROBE, 96, [0.4, 0.8], 1.2, 'flash'),
-      M(4, '#6478c8', '#02040f', ember(), [8, 8], 1, 'rain'),
+      Z(stormBase, RUN, 50, [8, 14], 3, 'clouds', 1),
+      MV(28, '#ffffff', '#7090ff', bolt(), [8, 12], 3, 'lightning'),
+      S(4, '#c0d0ff', '#0a1890', 72, 0, [4, 7], 2, 'gust'),
+      S(8, '#e8eeff', '#102080', 40, 0, [2, 3], 1, 'flicker'),
+      MS(15, '#8098ff', swell(5), [5, 8], 1, 'rain streaks'),
+      Z(stormBase, RUN, 62, [5, 8], 1, 'clouds race', 0),
     ],
   },
   {
-    id: 'candle', name: 'Candle', blurb: 'A warm flame that never sits still.', base: '#ff7a10',
-    swatch: ['#ff7a10', '#ffa040', '#ff6000', '#401400'],
+    id: 'candle', name: 'Candle', blurb: 'A warm flame that never sits still.', base: '#ff6a00',
+    swatch: ['#ff6a00', '#ffa040', '#ff4000', '#ffd080'],
     steps: [
-      M(9, '#ffa040', '#401400', candle(), [30, 60], 3, 'flame'),
-      Z(['#ff7a10', '#ffa040', '#ff6000'], RUN, 3, [20, 20], 1, 'glow'),
+      MV(28, '#ffd080', '#ff6000', candle(), [14, 24], 3, 'flame'),
+      S(10, '#ffb040', '#c03800', 40, 0, [8, 12], 2, 'glow drifts'),
+      S(10, '#ffc060', '#b03000', 40, 1, [8, 12], 1, 'glow drifts back'),
+      Z(['#ff6a00', '#ffa040', '#ff4000', '#ff8020'], RUN, 30, [8, 12], 2, 'warm flow', 0),
     ],
   },
   {
-    id: 'party', name: 'Party', blurb: 'Shuffles bright effects, beats and strobes.', base: '#ff00ff',
+    id: 'party', name: 'Party', blurb: 'Shuffles bright effects, beats, bursts and strobes.', base: '#ff00ff',
     swatch: ['#ff00ff', '#00c8ff', '#ffee00', '#40ff00'],
     steps: [
-      ...[1, 9, 13, 16, 95, 7].map(n => FX(n, [70, 100], [6, 10], 1)),
-      ...[1, 3, 13, 16].map(p => M(p, randomHueFg, randomHueFg, beat(120), [6, 10], 1, `beat ${p}`)),
-      Z(['#ff00ff', '#00c8ff', '#ffee00'], RUN, 85, [6, 10], 1, 'flow'),
-      Z(['#ff00ff', '#00c8ff', '#ffee00'], STROBE, 80, [2, 2], 1, 'strobe'),
+      ...[[1, 80], [9, 85], [13, 85], [4, 85], [98, 80], [99, 85], [100, 85], [7, 90]].map(([n, sp]) => FX(n, sp, [5, 8], 1)),
+      MS(4, '#ffffff', beat(124), [5, 8], 1, 'sparkle'),
+      MS(7, '#ffffff', beat(124), [5, 8], 1, 'bursts'),
+      MS(10, '#ffffff', beat(124), [5, 8], 1, 'hue bursts'),
+      MV(28, randomHue, randomHueDim, beat(124), [5, 8], 1, 'centre VU'),
+      S(3, randomHue, randomHueDim, 88, 1, [4, 6], 1, 'chase'),
+      Z(['#ff00ff', '#00c8ff', '#ffee00', '#40ff00'], RUN, 85, [4, 7], 1, 'flow', 0),
+      Z(['#ffee00', '#ff00ff', '#00c8ff'], STROBE, 80, [2, 3], 1, 'strobe'),
     ],
   },
   {
@@ -295,29 +290,37 @@ const DEFS = [
     base: c => dayColor(c.hour), day: true,
     swatch: ['#78c4ff', '#ffffff', '#ffb030', '#ff3000'],
     steps: [
-      { ...Z((n, c) => dayPalette(c.hour, n), RUN, 8, [240, 420], 6, 'daylight'), refresh: 120 },
-      M(4, c => dayColor(c.hour), c => scale(dayColor(c.hour + 3), 0.35), ember(), [8, 12], 1, 'sparkle'),
-      FX(87, 20, [6, 8], 0.6),
+      { ...Z((n, c) => dayPalette(c.hour, n), RUN, 32, [40, 80], 4, 'daylight', 0), refresh: 120 },
+      { ...Z((n, c) => dayPalette(c.hour, n), RUN, 32, [20, 40], 2, 'daylight back', 1), refresh: 120 },
+      S(10, c => dayColor(c.hour + 1.5), c => scale(dayColor(c.hour), 0.7), 45, 0, [10, 16], 2, 'soft band'),
+      S(4, c => dayColor(c.hour + 3), c => dayColor(c.hour), 50, 1, [8, 12], 1, 'comet'),
     ],
   },
   {
-    id: 'neon', name: 'Neon', blurb: 'Magenta and cyan sliding, pulsing and bursting.', base: '#ff00ff',
-    swatch: ['#ff00ff', '#00c8ff', '#7a00ff', '#003cff'],
+    id: 'neon', name: 'Neon', blurb: 'Magenta and cyan sliding, chasing and shimmering.', base: '#ff00ff',
+    swatch: ['#ff00ff', '#00e0ff', '#8000ff', '#0040ff'],
     steps: [
-      Z(['#ff00ff', '#00c8ff'], RUN, 30, [15, 25], 3, 'slide'),
-      Z(['#00c8ff', '#ff00ff', '#7a00ff'], RUN, 55, [10, 12], 2, 'fast slide'),
-      M(16, '#ff00ff', '#003cff', swell(6), [10, 15], 1, 'streaks'),
-      FX(80, 50, [6, 8], 1),
+      Z(['#ff00ff', '#00e0ff'], RUN, 55, [8, 12], 3, 'slide', 0),
+      Z(['#00e0ff', '#ff00ff', '#8000ff'], RUN, 66, [6, 10], 2, 'slide back', 1),
+      S(4, '#00e0ff', '#ff00c0', 70, 0, [5, 8], 2, 'comet'),
+      S(3, '#ff00ff', '#0040ff', 75, 1, [4, 7], 1, 'chase'),
+      FX(84, 70, [5, 8], 1, 'bouncing curtain'),
+      FX(91, 60, [3, 5], 1, 'shimmer'),
+      MS(15, '#ff00ff', swell(6), [5, 8], 1, 'streaks'),
     ],
   },
   {
-    id: 'rainbow', name: 'Rainbow', blurb: 'The full spectrum flowing, fading and bouncing.', base: '#ff0000',
+    id: 'rainbow', name: 'Rainbow', blurb: 'The full spectrum flowing, opening and bouncing.', base: '#ff0000',
     swatch: ['#ff0000', '#ffb000', '#40ff00', '#0040ff', '#c000ff'],
     steps: [
-      Z(['#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff'], RUN, 45, [20, 30], 3, 'flow'),
-      FX(1, 60, [10, 15], 2),
-      FX(3, 50, [10, 10], 1),
-      Z(['#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff', '#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff'], RUN, 70, [10, 10], 1, 'double'),
+      Z(['#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff'], RUN, 55, [8, 14], 3, 'flow', 0),
+      FX(1, 70, [6, 10], 2, 'rainbow flow'),
+      FX(3, 70, [5, 8], 1, 'warm rainbow'),
+      FX(99, 80, [5, 8], 1, 'wedges out'),
+      FX(100, 80, [5, 8], 1, 'wedges in'),
+      FX(97, 80, [6, 9], 1, 'wipes both ways'),
+      MS(16, '#ffffff', swell(6), [5, 8], 1, 'rainbow comets'),
+      Z(['#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff', '#ff0000', '#ffb000', '#40ff00', '#00ffd0', '#0040ff', '#c000ff'], RUN, 70, [5, 8], 1, 'double', 1),
     ],
   },
 ];
@@ -340,9 +343,11 @@ function toBytes(norm, b) {
   const f = brightFactor(b);
   return norm.map(c => c.map(x => (x <= 0 ? 0 : Math.max(1, Math.round(x * f)))));
 }
+/** 41 has no brightness byte: scale colours linearly, like the driver does. */
+const scaleRgb = (c, b) => c.map(v => (v > 0 ? Math.max(1, Math.round(v * b / 100)) : 0));
 const ctxAt = ms => { const d = new Date(ms); return { hour: d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600 }; };
 const colourOf = (spec, c) => (typeof spec === 'function' ? spec(c) : hex(spec)).map(x => clamp(Math.round(x), 0, 255));
-/** Bytes (at brightness b) for a zones step — exported for tests / UI thumbnails. */
+/** Bytes (at brightness b, LED order) for a zones step — exported for tests / UI thumbnails. */
 export function zonesBytes(step, b = 100, n = 73, c = ctxAt(Date.now())) {
   return toBytes(normalise(step.palette(n, c)), b);
 }
@@ -366,10 +371,11 @@ function pickStep(steps, prev, rnd) {
 function resolveStep(step, rnd, c) {
   const r = { seed: Math.floor(rnd() * 1000) };
   r.speed = Array.isArray(step.speed) ? Math.round(lerp(step.speed[0], step.speed[1], rnd())) : step.speed;
-  if (step.kind === 'music') {
+  if (step.kind === 'music' || step.kind === 'settled') {
     const hue = rnd() * 360;
-    r.fg = step.fg && step.fg.random ? hsv(hue) : colourOf(step.fg, c);
-    r.bg = step.bg && step.bg.random ? hsv(hue + 180, 1, 0.3) : colourOf(step.bg, c);
+    const col = spec => (spec?.random === 'hue' ? hsv(hue) : spec?.random === 'hue2' ? hsv(hue + 150) : colourOf(spec, c));
+    r.fg = col(step.fg);
+    r.bg = col(step.bg);
   }
   return r;
 }
@@ -395,9 +401,12 @@ export function createSceneEngine({
   function stepCommand() {
     const b = clamp(Math.round(brightness), 1, 100);
     const sp = stepSpeed(res.speed, speed);
-    if (step.kind === 'zones') return cmd.zones(toBytes(norm, b), step.transition, sp);
-    if (step.kind === 'effect') return cmd.effect(step.n, sp, b);
-    return cmd.music({ layout: 0x26, effect: step.pattern, fg: res.fg, bg: res.bg, sensitivity: 100, brightness: b });
+    switch (step.kind) {
+      case 'zones': return cmd.zones(zonesForBar(toBytes(norm, b), step.transition), step.transition, sp, step.dir ? 1 : 0);
+      case 'settled': return cmd.settled({ mode: step.mode, fg: scaleRgb(res.fg, b), bg: scaleRgb(res.bg, b), speed: sp, dir: step.dir ? 1 : 0 });
+      case 'effect': return cmd.effect(step.n, sp, b);
+      default: return cmd.music({ mic: 'app', display: step.display, effect: step.pattern, fg: res.fg, bg: res.bg, sensitivity: 100, brightness: b });
+    }
   }
   function bridgeCommand() {
     const base = colourOf(scene.base, ctxAt(now()));
@@ -489,131 +498,15 @@ export function createSceneEngine({
 }
 
 // ---------- preview ----------
-const CYCLE = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
-function mulberry32(a) {
-  return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 const strHash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 
-function setPx(out, i, r, g, b) { out[i * 3] = r; out[i * 3 + 1] = g; out[i * 3 + 2] = b; }
-function addPx(out, i, r, g, b, k) {
-  out[i * 3] = Math.min(1, out[i * 3] + r * k); out[i * 3 + 1] = Math.min(1, out[i * 3 + 1] + g * k); out[i * 3 + 2] = Math.min(1, out[i * 3 + 2] + b * k);
-}
-function fill(out, n, r, g, b) { for (let i = 0; i < n; i++) setPx(out, i, r, g, b); }
-
-function renderZones(pal, transition, sp, t, out, n) {
-  if (transition === STROBE) {
-    const p = strobePeriod(sp);
-    if ((t % p) / p >= 0.5) { fill(out, n, 0, 0, 0); return; }
-  }
-  const off = transition === RUN ? runSpeed(sp) * t : 0;
-  for (let i = 0; i < n; i++) {
-    let x = (i - off) % n; if (x < 0) x += n;
-    const a = Math.floor(x), f = x - a, b = (a + 1) % n;
-    setPx(out, i, lerp(pal[a * 3], pal[b * 3], f), lerp(pal[a * 3 + 1], pal[b * 3 + 1], f), lerp(pal[a * 3 + 2], pal[b * 3 + 2], f));
-  }
-}
-
-function renderEffect(e, sp, t, out, n) {
-  const v = runSpeed(sp), pass = n / v, k = Math.floor(t / pass), ph = (t % pass) / pass;
-  const c = CYCLE[k % 7], p = CYCLE[(k + 6) % 7];
-  if (e === 1 || e === 3 || e === 255) {
-    for (let i = 0; i < n; i++) {
-      const h = ((i / n) * (e === 3 ? 2 : 1) - t * v / n) * 6;
-      const x = ((h % 6) + 6) % 6, s = Math.floor(x), f = x - s;
-      const r = s === 0 || s === 5 ? 1 : s === 1 ? 1 - f : s === 4 ? f : 0;
-      const g = s === 1 || s === 2 ? 1 : s === 0 ? f : s === 3 ? 1 - f : 0;
-      const b = s === 3 || s === 4 ? 1 : s === 2 ? f : s === 5 ? 1 - f : 0;
-      setPx(out, i, r, g, b);
-    }
-  } else if (e === 4 || (e >= 80 && e <= 86) || e === 99) {
-    const half = n / 2;
-    for (let i = 0; i < n; i++) { const on = Math.abs(i - (n - 1) / 2) <= ph * half; const q = on ? c : p; setPx(out, i, q[0], q[1], q[2]); }
-  } else if (e === 5 || (e >= 29 && e <= 35) || e === 98 || e === 100) {
-    const half = n / 2;
-    for (let i = 0; i < n; i++) { const on = Math.min(i, n - 1 - i) <= ph * half; const q = on ? c : p; setPx(out, i, q[0], q[1], q[2]); }
-  } else if (e >= 87 && e <= 92) {
-    for (let i = 0; i < n; i++) {
-      const slot = Math.floor(t * 3 + hash(i) * 7), f = (t * 3 + hash(i) * 7) - slot;
-      const on = hash2(i, slot) > 0.6 ? Math.sin(f * Math.PI) : 0, q = CYCLE[Math.floor(hash2(slot, i) * 7)];
-      setPx(out, i, q[0] * on, q[1] * on, q[2] * on);
-    }
-  } else if (e === 93) {
-    const x = (t / 3) % 7, a = CYCLE[Math.floor(x)], b = CYCLE[(Math.floor(x) + 1) % 7], f = smooth(x - Math.floor(x));
-    fill(out, n, lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f));
-  } else if (e === 94) {
-    const x = t / 4, q = CYCLE[Math.floor(x) % 7], k2 = Math.sin((x % 1) * Math.PI);
-    fill(out, n, q[0] * k2, q[1] * k2, q[2] * k2);
-  } else if (e === 95) {
-    const q = CYCLE[Math.floor(t / Math.max(0.15, strobePeriod(sp))) % 7];
-    fill(out, n, q[0], q[1], q[2]);
-  } else if (e === 16 || e === 2 || e === 12 || (e >= 18 && e <= 23)) {
-    fill(out, n, 0, 0, 0);
-    const a = ph * (n - 1);
-    for (let i = 0; i < n; i++) {
-      const d1 = Math.abs(i - a), d2 = e === 16 ? Math.abs(i - (n - 1 - a)) : 99;
-      if (d1 < 2.5) addPx(out, i, c[0], c[1], c[2], 1 - d1 / 2.5);
-      if (d2 < 2.5) { const q = CYCLE[(k + 3) % 7]; addPx(out, i, q[0], q[1], q[2], 1 - d2 / 2.5); }
-    }
-  } else if (e === 7 || e === 9 || e === 13) {
-    const gap = e === 7 ? 6 : e === 9 ? 9 : 12, len = e === 13 ? 4 : 2;
-    for (let i = 0; i < n; i++) {
-      const x = (((i - t * v) % gap) + gap) % gap, on = x < len ? 1 : 0;
-      const q = CYCLE[Math.floor((i - t * v) / gap + 700) % 7];
-      setPx(out, i, q[0] * on, q[1] * on, q[2] * on);
-    }
-  } else {
-    for (let i = 0; i < n; i++) { const q = i <= ph * n ? c : p; setPx(out, i, q[0], q[1], q[2]); }
-  }
-}
-
-function renderMusic(pat, fg, bg, v, t, seed, out, n) {
-  const lv = clamp01(v / 100);
-  if (pat === 4 || pat === 5) {
-    for (let i = 0; i < n; i++) {
-      const x = t * 10 + hash(i + seed) * 5, slot = Math.floor(x), f = x - slot;
-      const on = hash2(i + seed, slot) < lv * 0.5 ? 1 - f : 0;
-      setPx(out, i, lerp(bg[0], fg[0], on), lerp(bg[1], fg[1], on), lerp(bg[2], fg[2], on));
-    }
-  } else if (pat === 13) {
-    fill(out, n, bg[0], bg[1], bg[2]);
-    const slot = 0.3, k0 = Math.floor(t / slot);
-    for (let k = k0 - 3; k <= k0; k++) {
-      const age = t - k * slot, centre = hash(k * 3.7 + seed) * n, rad = 2 + lv * 12 * (0.5 + hash(k + seed));
-      const amp = Math.exp(-age / 0.35) * (0.4 + lv);
-      const r = rad * Math.min(1, age / 0.15 + 0.3);
-      const lo = Math.max(0, Math.floor(centre - r)), hi = Math.min(n - 1, Math.ceil(centre + r));
-      for (let i = lo; i <= hi; i++) addPx(out, i, fg[0], fg[1], fg[2], amp * (1 - Math.abs(i - centre) / (r + 1)));
-    }
-  } else if (pat === 16) {
-    fill(out, n, bg[0], bg[1], bg[2]);
-    const sp = 8 + lv * 40;
-    for (let s = 0; s < 4; s++) {
-      const head = ((s * n / 4 + t * sp + seed) % n + n) % n;
-      for (let j = 0; j < 8; j++) { const i = Math.floor(head - j + n) % n; addPx(out, i, fg[0], fg[1], fg[2], (1 - j / 8) * (0.3 + lv)); }
-    }
-  } else if (pat === 6 || pat === 8 || pat === 9 || pat === 10 || pat === 11) {
-    const h = volLeds(v, n);
-    for (let i = 0; i < n; i++) {
-      const on = clamp01(h - i), peak = Math.abs(i - h) < 1 ? 1 : 0;
-      setPx(out, i, Math.min(1, lerp(bg[0], fg[0], on) + peak * 0.5), Math.min(1, lerp(bg[1], fg[1], on) + peak * 0.5), Math.min(1, lerp(bg[2], fg[2], on) + peak * 0.5));
-    }
-  } else if (pat === 1 || pat === 3 || pat === 7 || pat === 12) {
-    const h = volLeds(v, n) / 2, mid = (n - 1) / 2;
-    for (let i = 0; i < n; i++) {
-      const on = clamp01(h - Math.abs(i - mid) + 0.5);
-      setPx(out, i, lerp(bg[0], fg[0], on), lerp(bg[1], fg[1], on), lerp(bg[2], fg[2], on));
-    }
-  } else {
-    for (let i = 0; i < n; i++) {
-      const w = lv * (0.7 + 0.3 * Math.sin(i * 0.4 + t * 3));
-      setPx(out, i, lerp(bg[0], fg[0], w), lerp(bg[1], fg[1], w), lerp(bg[2], fg[2], w));
-    }
+/** Model for one resolved step, on its own clock (t = seconds since the step started). */
+function stepModel(s, e, n, speed, c) {
+  switch (s.kind) {
+    case 'zones': return zonesModel({ colors: normalise(s.palette(n, c)), transition: s.transition, speed: e.speed, dir: s.dir }, n);
+    case 'settled': return settledModel({ mode: s.mode, fg: e.fg, bg: e.bg, speed: e.speed, dir: s.dir }, n);
+    case 'effect': return effectModel(s.n, e.speed, n);
+    default: return musicModel({ display: s.display, pattern: s.pattern, fg: e.fg, bg: e.bg }, n, t => s.curve(t * clockMul(speed), e.seed));
   }
 }
 
@@ -622,33 +515,20 @@ export function scenePreview(id, { n = 73, speed = 50 } = {}) {
   const def = defById(id) || DEFS[0];
   const rnd = mulberry32(strHash(def.id));
   const c = ctxAt(Date.now());
-  const pals = def.steps.map(s => {
-    if (s.kind !== 'zones') return null;
-    const p = normalise(s.palette(n, c)), f = new Float32Array(n * 3);
-    p.forEach((col, i) => { f[i * 3] = col[0] / 255; f[i * 3 + 1] = col[1] / 255; f[i * 3 + 2] = col[2] / 255; });
-    return f;
-  });
   const tl = [];
   let total = 0, prev = -1;
   while (tl.length < 64 && total < 1200) {
     const i = pickStep(def.steps, prev, rnd), s = def.steps[i], r = resolveStep(s, rnd, c);
     const dur = lerp(s.dur[0], s.dur[1], rnd()) * durMul(speed);
-    tl.push({
-      i, start: total, dur, speed: stepSpeed(r.speed, speed), seed: r.seed,
-      fg: Float32Array.from(r.fg || [0, 0, 0], x => x / 255), bg: Float32Array.from(r.bg || [0, 0, 0], x => x / 255),
-    });
+    tl.push({ i, start: total, dur, speed: stepSpeed(r.speed, speed), seed: r.seed, fg: r.fg, bg: r.bg });
     total += dur; prev = i;
   }
-  let cur = 0;
+  let cur = -1, model = null;
   return (t, out) => {
     let tt = t % total; if (tt < 0) tt += total;
-    if (tt < tl[cur].start || tt >= tl[cur].start + tl[cur].dur) {
-      cur = 0;
-      while (cur < tl.length - 1 && tt >= tl[cur].start + tl[cur].dur) cur++;
-    }
-    const e = tl[cur], s = def.steps[e.i], local = tt - e.start;
-    if (s.kind === 'zones') renderZones(pals[e.i], s.transition, e.speed, local, out, n);
-    else if (s.kind === 'effect') renderEffect(s.n, e.speed, local, out, n);
-    else renderMusic(s.pattern, e.fg, e.bg, clamp(s.curve(local * clockMul(speed), e.seed), 0, 100), local, e.seed, out, n);
+    let k = cur >= 0 && tt >= tl[cur].start && tt < tl[cur].start + tl[cur].dur ? cur : -1;
+    if (k < 0) { k = 0; while (k < tl.length - 1 && tt >= tl[k].start + tl[k].dur) k++; }
+    if (k !== cur) { cur = k; model = stepModel(def.steps[tl[k].i], tl[k], n, speed, c); }
+    model(tt - tl[k].start, out);
   };
 }

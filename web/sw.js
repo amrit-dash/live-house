@@ -1,13 +1,15 @@
 // Offline cache so the installed app opens without a network connection.
 // Network first for pages/scripts/styles (edits show up straight away), cache as fallback.
-const CACHE = 'live-house-v9';
+const CACHE = 'live-house-v10';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'favicon.ico', 'icons/apple-touch-icon.png', 'icons/maskable-512.png', 'icons/favicon-32.png',
   'js/main.js', 'js/core/store.js', 'js/core/audio.js', 'js/core/render.js',
   'js/ui/components.js', 'js/ui/home.js', 'js/ui/ledbar.js',
   'js/drivers/registry.js',
   'js/drivers/zengge/protocol.js', 'js/drivers/zengge/ble.js', 'js/drivers/zengge/driver.js',
-  'js/drivers/zengge/catalog.js', 'js/drivers/zengge/preview.js', 'js/drivers/zengge/scenes.js',
+  'js/drivers/zengge/catalog.js', 'js/drivers/zengge/models.js', 'js/drivers/zengge/preview.js', 'js/drivers/zengge/scenes.js',
+  // Camera-measured effect clips + music / mode models (loaded once by catalog.js).
+  'data/effects.json', 'data/effects.bin', 'data/music.json', 'data/music.bin', 'data/modes.json',
 ];
 
 // Add files one by one so a single missing file can't break install.

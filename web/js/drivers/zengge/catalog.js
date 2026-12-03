@@ -1,131 +1,116 @@
-// What the bar's built-in effects (0x42, 1-100 + 255) and music patterns (0x73) look like,
-// grouped into families from camera recordings of the real bar (x = LED, y = time, speed 50).
-// The firmware has no names; effects cycle the same motion through several colours and our
-// 8 s recordings never saw a full cycle, so labels describe motion only, never colours.
-// "Runs" = moves away from the controller end (LED 1 -> LED 73).
+// Names, descriptions and measured timings for everything the bar can show, from camera
+// recordings of the real bar (web/data/*.json, made by capture/analysis/*).
+//
+// The JSON + clip data is loaded lazily (loadData / setData). Everything here also has a small
+// synchronous fallback so the UI can render before the data arrives; when it lands the objects
+// below are updated in place and `catalogEvents` fires 'ready'.
+// Directions: "toward LED73" = away from the controller end.
 
+export const DATA = { ready: false, effects: null, effectsBin: null, music: null, musicBin: null, modes: null };
+export const catalogEvents = new EventTarget();
+
+// ---------- effect families (filter chips) ----------
+// Data family -> chip id. Tiny families are folded into their nearest neighbour.
+const FAMILY_OF_DATA = {
+  'rainbow flow': 'rainbow', 'dot + pile-up': 'stack', curtain: 'curtain', 'wipe/fill': 'wipe',
+  'colour-cycling bars': 'wipe', 'block runner': 'runner', 'chase dot': 'runner', 'gradient flow': 'gradient',
+  'colour bands flow': 'bands', stripes: 'stripes', 'dot on solid': 'dotbg', bounce: 'bounce', comet: 'comet',
+  'strobe/shimmer': 'shimmer', 'whole-bar fade': 'whole', 'whole-bar breathe': 'whole',
+  'whole-bar jump/strobe': 'whole', 'whole-bar jump': 'whole', demo: 'demo',
+};
 export const FAMILIES = {
-  rainbow: { label: 'Rainbow flow', desc: 'A rainbow drifts along the bar.' },
-  dot: { label: 'Colour-cycling dot', desc: 'A single dot runs the length of the bar, changing colour each pass.' },
-  train: { label: 'Dashes & comets', desc: 'Trains of short dashes or fading comets run along the bar.' },
-  stripes: { label: 'Running stripes', desc: 'Two-colour stripes flow along the bar.' },
-  wipe: { label: 'Wipe / fill', desc: 'A colour sweeps along the bar, replacing the one before it.' },
-  streak: { label: 'Streak on background', desc: 'A thin streak runs across a solid background.' },
-  slowdot: { label: 'Slow dot', desc: 'One dot crawls along the bar, on black or on a coloured background.' },
-  band: { label: 'Moving band', desc: 'A block of about 8 LEDs runs along the bar.' },
-  twin: { label: 'Twin dots', desc: 'Two dots run together across a solid background.' },
-  curtain: { label: 'Curtains', desc: 'Colour opens from the centre or closes in from both ends.' },
-  twinkle: { label: 'Twinkle', desc: 'Two colours flicker LED by LED.' },
-  whole: { label: 'Whole bar', desc: 'The whole bar changes colour at once.' },
+  rainbow: { label: 'Rainbow flow', desc: 'Rainbow colours scrolling along the bar.' },
+  gradient: { label: 'Gradient flow', desc: 'A two-colour gradient flowing along the bar.' },
+  bands: { label: 'Colour bands', desc: 'Bands of the seven colours flowing along the bar.' },
+  stripes: { label: 'Stripes', desc: 'Two-colour stripes running along the bar.' },
+  runner: { label: 'Runners', desc: 'Blocks or a dot running along on black.' },
+  comet: { label: 'Comets', desc: 'Comets with a white head and fading tail.' },
+  dotbg: { label: 'Dot on colour', desc: 'Dots running across a solid colour.' },
+  bounce: { label: 'Bouncing dot', desc: 'One dot bouncing between the ends.' },
+  stack: { label: 'Dot stack', desc: 'Dots run to the end and pile up until the bar is full.' },
+  wipe: { label: 'Wipes', desc: 'Colour sweeping across, replacing the one before.' },
+  curtain: { label: 'Curtains', desc: 'Colour opening from the centre or closing in from the ends.' },
+  shimmer: { label: 'Shimmer', desc: 'Two colours swapping LED by LED.' },
+  whole: { label: 'Whole bar', desc: 'The whole bar fades, breathes or jumps through colours.' },
+  demo: { label: 'Demo', desc: 'Plays every effect in turn.' },
 };
 
-const GROUPS = [
-  ['rainbow', [1, 3, 255]],
-  ['dot', [2, 12, 16, 18, 19, 20, 21, 22, 23]],
-  ['train', [7, 9, 13]],
-  ['stripes', [24, 25, 26, 27, 28]],
-  ['wipe', [6, 8, 10, 11, 14, 15, 17, 36, 37, 38, 39, 40, 41, 42, 57, 58, 59, 60, 61, 62, 63, 97]],
-  ['streak', [43, 44, 45, 46, 47, 48, 49]],
-  ['slowdot', [50, 51, 52, 53, 54, 55, 56, 64, 65, 66, 67, 96]],
-  ['band', [68, 69, 70, 71, 72, 73]],
-  ['twin', [74, 75, 76, 77, 78, 79]],
-  ['curtain', [4, 5, 29, 30, 31, 32, 33, 34, 35, 80, 81, 82, 83, 84, 85, 86, 98, 99, 100]],
-  ['twinkle', [87, 88, 89, 90, 91, 92]],
-  ['whole', [93, 94, 95]],
-];
+// Synchronous fallback, generated from effects.json: "name|family" for 1..100 then 255.
+const FB_FAMS = ['rainbow', 'stack', 'curtain', 'wipe', 'runner', 'gradient', 'bands', 'wipe', 'stripes', 'runner', 'dotbg', 'bounce', 'comet', 'shimmer', 'whole', 'whole', 'whole', 'whole', 'demo'];
+const FB = 'Rainbow flow|0;7-colour dot stack|1;Warm rainbow flow|0;7-colour curtain, layered|2;7-colour curtain, in & out|2;7-colour wipe|3;Rainbow block runner|4;Red-yellow gradient flow|5;7-colour soft bands|6;7-colour solid bands|6;Green-cyan gradient flow|5;Red dot stack|1;7-colour soft bands, wide|6;7-colour bars|7;7-colour bars|7;7-colour dot stack|1;Blue-magenta gradient flow|5;Red dot stack|1;Green dot stack|1;Blue dot stack|1;Yellow dot stack|1;Magenta dot stack|1;Cyan dot stack|1;Fine stripes G/B|8;Fine stripes B/Y|8;Fine stripes Y/M|8;Fine stripes M/C|8;Fine stripes C/W|8;Centre curtain G on R|2;Centre curtain B on G|2;Centre curtain Y on B|2;Centre curtain M on Y|2;Centre curtain C on M|2;Centre curtain W on C|2;Centre curtain R on W|2;Red half-bar blocks|4;Wide stripes R/G|8;Wide stripes G/B|8;Wide stripes B/Y|8;Wide stripes Y/M|8;Wide stripes M/C|8;Wide stripes C/W|8;Red dot runner|9;Green dot on red|10;Blue dot on green|10;Yellow dot on blue|10;Magenta dot on yellow|10;Cyan dot on magenta|10;White dot on cyan|10;Red bouncing dot|11;Green bouncing dot|11;Blue bouncing dot|11;Yellow bouncing dot|11;Magenta bouncing dot|11;Cyan bouncing dot|11;White bouncing dot|11;Red block on black|4;Green block on black|4;Blue block on black|4;Yellow block on black|4;Magenta block on black|4;Cyan block on black|4;White block on black|4;Slow thin dot on red|10;Slow thin dot on green|10;Slow thin dot on blue|10;Slow thin dot on yellow|10;Green comet|12;Blue comet|12;Yellow comet|12;Magenta comet|12;Cyan comet|12;White comet|12;Double dot on red|10;Double dot on green|10;Double dot on blue|10;Double dot on yellow|10;Double dot on magenta|10;Double dot on cyan|10;Bouncing curtain R/G|2;Bouncing curtain G/B|2;Bouncing curtain B/Y|2;Bouncing curtain Y/M|2;Bouncing curtain M/C|2;Bouncing curtain C/W|2;Bouncing curtain W/off|2;Pixel shimmer R/G|13;Pixel shimmer G/B|13;Pixel shimmer B/Y|13;Pixel shimmer Y/M|13;Pixel shimmer M/C|13;Pixel shimmer C/W|13;7-colour cross-fade|14;7-colour breathe|15;7-colour fast strobe|16;7-colour jump + runner dot|17;7-colour wipe, alternating|3;7-colour curtain criss-cross|2;7-colour wedge centre-out|2;7-colour wedge ends-in|2;Auto demo|18';
+/** Effects that look identical on this bar: n -> the one to point at. */
+export const EFFECT_DUPES = { 12: 18 };
+const DIR_TEXT = { 'toward LED73': 'Runs away from the controller end.', 'toward LED1': 'Runs toward the controller end.' };
+// Arrows in the data are relative to LED order, which is mirrored when LED 1 is mounted on the
+// right, so they move into the description as words instead.
+const cleanName = s => s.replace(/\s*\(=\d+\)/, '').replace(/ ↔ /, ', ').replace(/\s*[←→↔]/g, '').replace(/ \(cycles effects\)/, '').trim();
+const dupLabel = (n, label) => (EFFECT_DUPES[n] ? `${label} (same as #${EFFECT_DUPES[n]})` : label);
 
-// Per-effect label / description where it differs from the family default.
-const SPECIAL = {
-  1: ['Rainbow flow', 'Smooth rainbow drifting along the bar.'],
-  3: ['Rainbow flow', 'Wide rainbow bands drifting along the bar.'],
-  255: ['Cycle all', 'The bar steps through all of its built-in effects.'],
-  16: ['Crossing dots', 'Two dots run in opposite directions and cross.'],
-  7: ['Dot train', 'A short train of multicoloured dots runs along the bar.'],
-  9: ['Dashes', 'Short dashes in changing colours run along the bar.'],
-  13: ['Comets', 'Fading comets run along the bar.'],
-  14: ['Wipe from far end', 'Colour fills in from the far end, then clears.'],
-  15: ['Wipe / fill', 'Colour fills from the controller end, then clears.'],
-  17: ['Gradient wipe', 'A soft-edged colour gradient sweeps along the bar.'],
-  64: ['Dot on background', 'One dot runs across a solid coloured background.'],
-  65: ['Dot on background', 'One dot runs across a solid coloured background.'],
-  66: ['Dot on background', 'One dot runs across a solid coloured background.'],
-  67: ['Dot on background', 'One dot runs across a solid coloured background.'],
-  96: ['Dot on background', 'One dot runs across a light background.'],
-  4: ['Curtain from centre', 'Colour grows out from the centre, then pulls back.'],
-  5: ['Curtain from ends', 'Colour closes in from both ends, then opens again.'],
-  98: ['Curtain from centre', 'Colour grows out from the centre over a light background.'],
-  99: ['Curtain from centre', 'Colours open from the centre one after another.'],
-  100: ['Curtain from ends', 'Colours close in from both ends one after another.'],
-  93: ['Fade', 'The whole bar fades slowly through colours.'],
-  94: ['Breathing', 'The whole bar breathes in and out.'],
-  95: ['Jump', 'The whole bar jumps between seven colours.'],
-};
-for (let n = 29; n <= 35; n++) SPECIAL[n] = ['Curtains in & out', 'Colour closes in from the ends, the next opens from the centre.'];
-for (let n = 80; n <= 86; n++) SPECIAL[n] = ['Curtain from centre', 'Each new colour opens from the centre over the last.'];
-for (let n = 50; n <= 56; n++) SPECIAL[n] = ['Slow dot', 'One dot crawls along the bar on black.'];
-
-const FAMILY_OF = {};
-for (const [fam, ns] of GROUPS) for (const n of ns) FAMILY_OF[n] = fam;
-
-export const EFFECTS = [...Array.from({ length: 100 }, (_, i) => i + 1), 255].map(n => {
-  const family = FAMILY_OF[n];
-  const [label, desc] = SPECIAL[n] || [FAMILIES[family].label, FAMILIES[family].desc];
-  return { n, family, label, desc };
+export const EFFECTS = FB.split(';').map((s, i) => {
+  const [label, f] = s.split('|');
+  const n = i < 100 ? i + 1 : 255;
+  return { n, label: dupLabel(n, label), family: FB_FAMS[+f], desc: '', dir: null, colours: [] };
 });
-
 export const EFFECT_BY_N = Object.fromEntries(EFFECTS.map(e => [e.n, e]));
-/** "#12 · Colour-cycling dot" */
+/** "#12 · Red dot stack" */
 export const effectName = n => `#${n} · ${EFFECT_BY_N[n]?.label ?? 'Effect'}`;
 
 // ---------- music patterns ----------
-// From the ZENGGE app's music screen (tf/s + banner art). Light bar (0x26): 16 patterns, only
-// 11, 14, 15 use the colour (the app sends it as fg and bg). Light screen (0x27): 10 looks x 3
-// variants (still, scrolling one way, the other); fg = peak dots, bg = columns (19-24, 28-30 only).
-// `kind` drives the preview in preview.js.
-const STRIP = [
-  ['Rainbow bar', 'rainbow'], ['Solid red', 'red'], ['Purple to orange', 'sunset'], ['Rainbow dashes', 'dashes'],
-  ['Warm & white dashes', 'warmdash'], ['Red & yellow blocks', 'ry'], ['Red, white & blue', 'rwb'], ['Yellow & blue blocks', 'yb'],
-  ['Yellow & green blocks', 'yg'], ['Soft RGBY segments', 'rgby'], ['Colour dashes', 'cdash'], ['Red-yellow-white mirror', 'ryw'],
-  ['Blue-magenta-red mirror', 'bmr'], ['Colour pulse lines', 'cpulse'], ['Dense colour pulses', 'cpulse2'], ['Rainbow pulse lines', 'rpulse'],
-].map(([label, kind], i) => ({ pattern: i + 1, label, kind, colour: [11, 14, 15].includes(i + 1) }));
-
-const LOOKS = [
-  ['Rainbow bars', 'rising', 'vrainbow'], ['Rainbow bars', 'hanging', 'vrainbow'],
-  ['Fire bars', 'rising', 'fire'], ['Fire bars', 'hanging', 'fire'],
-  ['Spectrum bars', 'rising', 'hrainbow'], ['Spectrum bars', 'hanging', 'hrainbow'],
-  ['Colour bars', 'rising', 'column'], ['Colour bars', 'hanging', 'column'],
-  ['Mirrored rainbow', 'centre', 'vrainbow'], ['Mirrored colour', 'centre', 'column'],
-];
-const VARIANTS = [['', 0], [' ←', -1], [' →', 1]];
-const SCREEN = LOOKS.flatMap(([look, where, palette], li) => VARIANTS.map(([arrow, scroll], vi) => ({
-  pattern: li * 3 + vi + 1,
-  label: `${look} · ${where}${arrow}`,
-  kind: 'screen', palette, scroll, hang: where === 'hanging', mirror: where === 'centre',
-  column: palette === 'column', peak: true,
-})));
+// Light bar (0x26) 16 patterns; light screen (0x27) 30 = 10 looks x 3 variants. On a 1-D bar the
+// three variants of a screen look are identical, and strip 6 = 8 = 9.
+// Colour use (measured): strip 11, 14, 15 use the colour (the app sends it in both slots; the bar
+// reads the BG slot). Screen: fg = peak dot everywhere, bg = column colour on 19-24 and 28-30.
+const STRIP_NAMES = ['Half-bar colour flash', 'Loudness colour flash', 'Random colour dart', 'Multicolour sparkle', 'Green-gold sparkle', 'Yellow burst',
+  'Two-tone colour burst', 'Yellow burst II', 'Yellow burst III', 'Hue-drift burst', 'Colour half-bar pulse', 'Gradient meter, far end',
+  'Flow meter, far end', 'Colour jitter meter', 'Colour comets', 'Rainbow comets'];
+const SCREEN_LOOKS = ['Flow VU far end', 'Flow VU near end', 'Gradient VU far end', 'Gradient VU near end', 'Hue-cycle VU far end',
+  'Hue-cycle VU near end', 'Colour VU far end', 'Colour VU near end', 'Flow VU centre-out', 'Colour VU centre-out'];
+const STRIP_SAME = { 8: 6, 9: 6 };
+// Variant 3 of the centre looks (27, 30) hides the fill most of the time, so it stays distinct.
+const screenSame = p => { const base = Math.floor((p - 1) / 3) * 3 + 1; return p === base || p === 27 || p === 30 ? null : base; };
+const STRIP = STRIP_NAMES.map((label, i) => {
+  const p = i + 1, colour = [11, 14, 15].includes(p);
+  return { pattern: p, label, desc: '', colour, column: false, fg: colour, bg: false, sameAs: STRIP_SAME[p] ?? null };
+});
+const SCREEN = Array.from({ length: 30 }, (_, i) => {
+  const p = i + 1, column = (p >= 19 && p <= 24) || p >= 28;
+  return { pattern: p, label: `${SCREEN_LOOKS[Math.floor(i / 3)]} ${(i % 3) + 1}`, desc: '', colour: true, column, fg: true, bg: column, sameAs: screenSame(p) };
+});
 export const MUSIC = { strip: STRIP, screen: SCREEN, bar: STRIP, app: STRIP };
-/** Does this pattern use fg / bg? 'auto' cycles everything, so show both pickers. */
+/** Does this pattern use fg / bg? Strip: fg = "the colour" (sent in both slots). 'auto' shows both. */
 export function musicColours(display, pattern) {
   if (pattern === 'auto') return display === 'screen' ? { fg: true, bg: true } : { fg: true, bg: false };
-  if (display === 'screen') return { fg: true, bg: !!SCREEN[pattern - 1]?.column };
+  if (display === 'screen') { const p = SCREEN[pattern - 1]; return { fg: p ? p.fg : true, bg: !!p?.bg }; }
   return { fg: !!STRIP[pattern - 1]?.colour, bg: false };
 }
 export const musicName = (display, pattern) => pattern === 'auto' ? 'Auto-cycle' : (MUSIC[display === 'screen' ? 'screen' : 'strip'][pattern - 1]?.label ?? `Pattern ${pattern}`);
 
-// ---------- two-colour ("Fixed" / settled, 0x41) modes ----------
-// Behaviour from the app's 16-LED preview simulators (settled_modes). bg/dir/speed = what the app enables.
+// ---------- two-colour ("settled", 0x41) modes ----------
+// From camera captures (modes.json). dir 0 runs toward LED73. `rate` = LEDs/s relative to the
+// running-water curve at the same speed byte (measured at speed 60).
 export const SETTLED = [
-  { mode: 1, label: 'Solid', desc: 'The whole bar in the foreground colour.', bg: false, dir: false, speed: false },
-  { mode: 2, label: 'Stacking', desc: 'Dots run along and pile up at the end.', bg: true, dir: true, speed: true },
-  { mode: 3, label: 'Twin chase', desc: 'Two dots chase across the background.', bg: true, dir: true, speed: true },
-  { mode: 4, label: 'Comet', desc: 'A comet with a fading tail wraps around.', bg: true, dir: true, speed: true },
-  { mode: 5, label: 'Sweeping block', desc: 'A block of 8 LEDs sweeps across.', bg: true, dir: true, speed: true },
-  { mode: 6, label: 'Edged block', desc: 'A block with coloured edges and background centre runs on black.', bg: true, dir: true, speed: true },
-  { mode: 7, label: 'Breathing', desc: 'The foreground colour breathes in and out.', bg: false, dir: false, speed: true },
-  { mode: 8, label: 'Flash', desc: 'The whole bar flips between the two colours.', bg: true, dir: false, speed: true },
-  { mode: 9, label: 'Theatre chase', desc: 'Every fourth LED lit, marching along.', bg: true, dir: true, speed: true },
-  { mode: 10, label: 'Glow', desc: 'A soft glow fading both ways moves along.', bg: true, dir: true, speed: true },
+  { mode: 1, label: 'Colour wipe', desc: 'The colour wipes across once, then stays solid.', bg: false, dir: false, speed: false },
+  { mode: 2, label: 'Stacking dot', desc: 'A dot runs along the background and parks at the far end; the pile grows.', bg: true, dir: true, speed: true, rate: 1.84 },
+  { mode: 3, label: 'Theatre chase', desc: 'Every fourth LED in the colour, marching along.', bg: true, dir: true, speed: true, rate: 0.68 },
+  { mode: 4, label: 'Comet', desc: 'An 11-LED comet with a dim tail wraps around the background.', bg: true, dir: true, speed: true, rate: 0.94 },
+  { mode: 5, label: 'Half-bar band', desc: 'A solid band half the bar long travels across the background.', bg: true, dir: true, speed: true, rate: 0.95 },
+  { mode: 6, label: 'Capsule on black', desc: 'A dim 10-LED capsule (background core, coloured ends) runs on black.', bg: true, dir: true, speed: true, rate: 0.94 },
+  { mode: 7, label: 'Slow fade-in', desc: 'The whole bar fades up slowly from black to the colour.', bg: false, dir: false, speed: true },
+  { mode: 8, label: 'Flash on background', desc: 'Short flashes of the colour over the background.', bg: true, dir: false, speed: true },
+  { mode: 9, label: 'Slow dot', desc: 'One dot crawls along the background.', bg: true, dir: true, speed: true, rate: 0.69 },
+  { mode: 10, label: 'Soft band', desc: 'A 15-LED soft-edged band wraps around the background.', bg: true, dir: true, speed: true, rate: 0.94 },
 ];
+
+// ---------- zones (0x59) motions that look distinct on the bar ----------
+// 4 jump / 5 breathe / 6 twinkle all just blank a random 10-20 % of LEDs each tick: one option.
+export const ZONE_MOTIONS = [
+  { id: 1, label: 'Still', desc: 'Your colours, standing still.' },
+  { id: 2, label: 'Flow', desc: 'The pattern runs along the bar.', speed: true, dir: true },
+  { id: 3, label: 'Flash', desc: 'Strobes on and off; a few random LEDs drop out each flash.', speed: true },
+  { id: 6, label: 'Sparkle', desc: 'Sparkle: random LEDs blink out.', speed: true },
+];
+/** Map any stored transition to the motion it really looks like. */
+export const zoneMotion = tr => (tr === 4 || tr === 5 ? 6 : tr >= 1 && tr <= 6 ? tr : 1);
 
 // ---------- DIY programme step modes (0x51) ----------
 // Mode n = n-th preview in the app's step editor. fg/bg/dir = which controls the app shows.
@@ -143,9 +128,8 @@ export const DIY_MODES = [
 ].map((label, i) => ({ mode: i + 1, label, fg: FG.has(i + 1), bg: BG.has(i + 1), dir: !NODIR.has(i + 1) }));
 
 // ---------- measured timings (speed byte -> real motion) ----------
-export const RUN_LEDS_PER_S = [[1, 1.9], [25, 3.16], [50, 5.91], [75, 16.12], [100, 55.43]];
-export const STROBE_PERIOD_S = [[1, 3.58], [50, 1.07], [100, 0.068]];
-
+// Running water (0x59 mode 2), interpolated in ln(LEDs/s). Built-in effects follow it closely.
+export let RUN_LEDS_PER_S = [[1, 1.9], [25, 3.16], [30, 3.331], [50, 5.91], [75, 16.12], [80, 17.958], [100, 55.43]];
 /** Log-interpolate a measured [speed, value] table. */
 export function measured(table, speed) {
   if (!(speed > table[0][0])) return table[0][1];
@@ -157,7 +141,63 @@ export function measured(table, speed) {
 }
 /** Running-water speed in LEDs per second. */
 export const runSpeed = speed => measured(RUN_LEDS_PER_S, speed);
-/** Strobe on+off period in seconds. */
-export const strobePeriod = speed => measured(STROBE_PERIOD_S, speed);
-/** How much faster built-in effects run than at speed 50 (the recorded speed). */
-export const effectSpeedScale = speed => runSpeed(speed) / runSpeed(50);
+/** Zones strobe / sparkle tick (s): 3.4 running steps at speed 30, 2.6 at speed 80. */
+export const zoneTick = speed => {
+  const k = 3.4 + (2.6 - 3.4) * Math.min(1, Math.max(0, (speed - 30) / 50));
+  return k / runSpeed(speed);
+};
+/** Strobe on+off period in seconds (one lit tick, one dark tick). */
+export const strobePeriod = speed => 2 * zoneTick(speed);
+/** Built-in effect clips were recorded at speed 100: playback rate for another speed. */
+export const effectRate = speed => runSpeed(speed) / runSpeed(100);
+
+// ---------- data loading ----------
+let loading = null;
+const fail = err => { loading = null; console.warn('LED bar data not loaded:', err?.message || err); };
+
+/** Fetch web/data/* once (JSON + .bin as ArrayBuffer). Resolves to DATA. */
+export function loadData() {
+  if (DATA.ready) return Promise.resolve(DATA);
+  if (loading) return loading;
+  const base = new URL('../../../data/', import.meta.url);
+  const get = (f, bin) => fetch(new URL(f, base)).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return bin ? r.arrayBuffer() : r.json(); });
+  loading = Promise.all([get('effects.json'), get('effects.bin', true), get('music.json'), get('music.bin', true), get('modes.json')])
+    .then(([effects, eb, music, mb, modes]) => setData({ effects, effectsBin: eb, music, musicBin: mb, modes }))
+    .catch(fail);
+  return loading;
+}
+
+const bytes = b => (!b ? null : b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+
+/** Install the data (also used by tests that read the files from disk). */
+export function setData({ effects, effectsBin, music, musicBin, modes }) {
+  Object.assign(DATA, { effects, music, modes, effectsBin: bytes(effectsBin), musicBin: bytes(musicBin) });
+  for (const e of EFFECTS) {
+    const d = effects?.effects?.[e.n];
+    if (!d) continue;
+    e.label = dupLabel(e.n, cleanName(d.name));
+    e.family = FAMILY_OF_DATA[d.family] || e.family;
+    e.dir = d.dir;
+    e.colours = d.colours;
+    e.desc = [EFFECT_DUPES[e.n] ? `Same look as #${EFFECT_DUPES[e.n]}.` : '', d.desc, DIR_TEXT[d.dir] && !/LED ?1|LED ?73/.test(d.desc) ? DIR_TEXT[d.dir] : ''].filter(Boolean).join(' ');
+  }
+  for (const set of ['strip', 'screen']) {
+    for (const p of MUSIC[set]) {
+      const d = music?.[set]?.[p.pattern];
+      if (!d) continue;
+      p.label = d.name;
+      p.type = d.type;
+      p.desc = (p.sameAs ? `Same look as #${p.sameAs} on this bar. ` : '') + d.desc;
+      if (set === 'strip') { p.colour = !!(d.usesFg || d.usesBg); p.fg = p.colour; }
+      else { p.fg = !!d.usesFg; p.bg = p.column = !!d.usesBg; }
+    }
+  }
+  for (const s of SETTLED) { const d = modes?.settled?.[s.mode]; if (d?.name) s.label = d.name; }
+  const pts = modes?.zones?.['2']?.speedCurve?.points;
+  if (Array.isArray(pts) && pts.length > 2) RUN_LEDS_PER_S = pts;
+  DATA.ready = true;
+  catalogEvents.dispatchEvent(new Event('ready'));
+  return DATA;
+}
+
+if (typeof window !== 'undefined' && typeof fetch === 'function') loadData();

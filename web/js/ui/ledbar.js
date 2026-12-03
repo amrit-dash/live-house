@@ -253,7 +253,6 @@ export function render({ record, driver, ctx }) {
       nowCard.replaceChildren(head, h('p.empty-note', 'Nothing chosen yet. Pick a scene, colour or effect.'));
       return;
     }
-    const thumb = h('canvas.now-thumb', { attrs: { 'aria-hidden': 'true' } });
     const star = starButton(() => current(), () => describeMode(current()), 'star-inline');
     const ctrls = h('div.now-controls');
     const add = (...xs) => ctrls.append(...xs.filter(Boolean));
@@ -314,7 +313,7 @@ export function render({ record, driver, ctx }) {
         };
         const fg = uses.fg ? colourButton({ label: m.display === 'screen' ? 'Peak dots' : 'Colour', value: m.fg, allowDim: false, onChange: rgb => apply({ ...current(), fg: rgb, ...(current().display === 'screen' ? {} : { bg: rgb }) }) }) : null;
         const bg = uses.bg && m.display === 'screen' ? colourButton({ label: 'Columns', value: m.bg, allowDim: false, onChange: rgb => apply({ ...current(), bg: rgb }) }) : null;
-        add(m.source === 'app' ? micChip() : null, sens, (fg || bg) ? h('div.colour-pair', fg, bg) : null,
+        add(micChip(m.source === 'app' ? 'app' : 'preview'), sens, (fg || bg) ? h('div.colour-pair', fg, bg) : null,
           h('div.btn-row.split', step('Previous pattern', () => go(-1)), step('Next pattern', () => go(1))));
         break;
       }
@@ -341,10 +340,8 @@ export function render({ record, driver, ctx }) {
     nowCard.replaceChildren(...[
       head,
       h('div.now-main', h('div.now-text', h('p.now-name', describeMode(m)), h('p.now-kind', `${KIND_LABEL[m.kind] || 'Mode'}${st.on ? '' : ' · bar is off'}`)), star),
-      thumb,
       ctrls.childElementCount ? ctrls : null,
       open].filter(Boolean));
-    nowThumb = thumb;
   }
 
   /* ----- favourites + recent ----- */
@@ -766,7 +763,8 @@ export function render({ record, driver, ctx }) {
   }
 
   /* ================= Music ================= */
-  function micChip() {
+  function micChip(purpose = 'app') {
+    if (purpose === 'preview') autoStartPreviewMic();
     const micText = h('span.mic-text');
     const meterFill = h('span.meter-fill');
     const b = h('button.mic-chip', { type: 'button', onclick: () => audio.start() }, icon('mic', { size: 18 }), micText, h('span.meter', { attrs: { 'aria-hidden': 'true' } }, meterFill));
@@ -774,7 +772,7 @@ export function render({ record, driver, ctx }) {
       const s = audio.state;
       b.dataset.state = s;
       micText.textContent = {
-        off: 'Tap to enable mic', starting: 'Starting mic…', live: 'Listening', suspended: 'Tap to resume mic',
+        off: purpose === 'preview' ? 'Sync preview with room' : 'Tap to enable mic', starting: 'Starting mic…', live: purpose === 'preview' ? 'Preview follows room' : 'Listening', suspended: 'Tap to resume mic',
         blocked: 'Mic blocked — allow it in the address bar',
         unsupported: window.isSecureContext ? 'Mic not available here' : 'Needs HTTPS',
       }[s] || 'Tap to enable mic';
@@ -789,6 +787,16 @@ export function render({ record, driver, ctx }) {
     on(audio, 'frame', onFrame);
     paint();
     return b;
+  }
+
+  /** Bar-mic music: start this device's mic for the preview without a tap where the mic is
+   * already allowed (always in the Mac app; in browsers once granted). A context the browser
+   * keeps suspended resumes on the next click anywhere. */
+  function autoStartPreviewMic() {
+    if (audio.state === 'live' || audio.state === 'starting' || audio.state === 'blocked') return;
+    const go = () => audio.start().then(ok => { if (!ok && audio.state === 'suspended') document.addEventListener('pointerdown', () => audio.start(), { once: true }); });
+    if (globalThis.LiveHouseNative) return void go();
+    navigator.permissions?.query({ name: 'microphone' }).then(p => { if (p.state === 'granted') go(); }).catch(() => {});
   }
 
   function musicPanel() {
@@ -860,7 +868,7 @@ export function render({ record, driver, ctx }) {
           h('div.music-grid',
             h('div.field-wrap', h('span.field-label', 'Listen with'), sourceSeg),
             h('div.field-wrap', h('span.field-label', 'Pattern set'), setSeg)),
-          m.source === 'app' ? h('div.mic-row', micChip(), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('p.hint', 'The bar listens with its own microphone. Nothing streams from here.'),
+          m.source === 'app' ? h('div.mic-row', micChip('app'), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('div.mic-row', micChip('preview'), h('p.hint', 'The bar listens with its own microphone. This device’s mic only drives the preview, so it moves with the same room sound. Nothing streams to the bar.')),
           h('div.music-grid', sens, auto),
           colourBox,
           h('div.btn-row', h('button.btn.btn-primary', { type: 'button', onclick: () => applyNow(m) }, icon('play', { size: 16 }), playing ? 'Restart music mode' : 'Start music mode'))),

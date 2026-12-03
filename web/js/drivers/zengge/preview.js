@@ -143,7 +143,7 @@ export function makeSource(mode, { n = 73, audio = null } = {}) {
     case 'favcycle': return favCycleSource(mode, n);
     case 'scene': {
       let src = null;
-      try { src = scenePreview(mode.id, { n, speed: mode.speed ?? 50, style: mode.style, audio }); } catch { src = null; }
+      try { src = scenePreview(mode.id, { n, speed: mode.speed ?? 50, style: mode.style, audio, params: mode.params }); } catch { src = null; }
       return typeof src === 'function' ? src : (t, out) => out.fill(0);
     }
     default: return (t, out) => out.fill(0);

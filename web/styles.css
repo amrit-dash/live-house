@@ -828,3 +828,16 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
 .sched-sum { flex: 1; min-width: 0; color: var(--dim); font-size: var(--fs-13); overflow-wrap: anywhere; }
 .sched-time { max-width: 10rem; }
 .sched-slot .colour-btn { align-self: flex-start; }
+
+/* scene settings (schema-driven, sceneparams.js) */
+.scene-settings-host { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--s3); padding-top: var(--s3); border-top: var(--hair); }
+.scene-settings-host[hidden] { display: none; }
+.scene-settings { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.param-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s3) var(--s5); align-items: end; }
+.param-field { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.param-palette { grid-column: 1 / -1; }
+.palette-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.param-more > summary { cursor: pointer; color: var(--dim); font-size: var(--fs-13); padding: var(--s2) 0; }
+.param-more[open] > summary { margin-bottom: var(--s2); }
+.param-more > .param-grid { margin-bottom: var(--s3); }
+.now-card .param-grid { grid-template-columns: 1fr; }

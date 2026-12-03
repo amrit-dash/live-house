@@ -11,6 +11,7 @@
 // The one exception is Party with a live mic, which reacts to audio.beats as it happens.
 
 import { runSpeed } from './catalog.js';
+import { resolveParams } from './sceneparams.js';
 
 // ---------- hashing / noise ----------
 const h32 = a => {
@@ -73,6 +74,39 @@ function paletteInto(stops, x, out, i, k = 1) {
   out[o + 2] += k * lerp(stops[a + 3], stops[b + 3], w);
 }
 const pal = list => new Float32Array(list.flat());
+const rgb01 = c => [c[0] / 255, c[1] / 255, c[2] / 255];
+/** User palette ([r,g,b] bytes, 2-5 stops, first = darkest) -> evenly spaced stops for paletteInto. */
+const palCache = new WeakMap();
+function palOf(colors) {
+  let x = palCache.get(colors);
+  if (!x) {
+    const m = colors.length;
+    x = pal(colors.map((c, i) => [m > 1 ? i / (m - 1) : 0, c[0] / 255, c[1] / 255, c[2] / 255]));
+    palCache.set(colors, x);
+  }
+  return x;
+}
+/** Cyclic palette lookup (x wraps at 1, last stop blends back to the first), added into out. */
+function cycInto(colors, x, out, i, k = 1) {
+  const m = colors.length, f = (((x % 1) + 1) % 1) * m, a = Math.floor(f) % m, b = (a + 1) % m, w = smooth(f - Math.floor(f));
+  const ca = colors[a], cb = colors[b], o = i * 3;
+  out[o] += k * lerp(ca[0], cb[0], w) / 255; out[o + 1] += k * lerp(ca[1], cb[1], w) / 255; out[o + 2] += k * lerp(ca[2], cb[2], w) / 255;
+}
+/**
+ * Contrast ("depth" 0-100, 50 = as designed): scales each LED by its own level^a, so above 50
+ * dim parts get dimmer (deeper darks), below 50 they come up toward the highlights (even glow).
+ */
+export function applyDepth(out, depth = 50) {
+  const a = ((+depth || 50) - 50) / 50 * 1.1;
+  if (Math.abs(a) < 0.01) return out;
+  for (let o = 0; o < out.length; o += 3) {
+    const m = Math.max(out[o], out[o + 1], out[o + 2]);
+    if (m <= 0) continue;
+    const k = Math.min(1 / m, Math.pow(m, a));
+    out[o] *= k; out[o + 1] *= k; out[o + 2] *= k;
+  }
+  return out;
+}
 /** HSV (h degrees) -> rgb added into out. Green trimmed a touch: it dominates on WS2812. */
 function addHsv(out, i, h, s, v) {
   h = (((h % 360) + 360) % 360) / 60;
@@ -160,32 +194,31 @@ function fire(seed, { n }) {
   };
 }
 
-function candle(seed, { n }) {
-  const P = n < 30 ? 1 : n < 90 ? 3 : 4;
-  const pos = new Float32Array(P), lvl = new Float32Array(P), hw = new Float32Array(P), cen = new Float32Array(P);
-  for (let j = 0; j < P; j++) pos[j] = ((j + 0.5) / P) * (n - 1) + (rand(seed, j, 90) - 0.5) * (n / P) * 0.3;
-  const dips = new Float32Array(P);
+function candle(seed, { n, p }) {
+  const MAXP = 6;
+  const lvl = new Float32Array(MAXP), hw = new Float32Array(MAXP), cen = new Float32Array(MAXP);
   return (t, out) => {
+    const P = Math.max(1, Math.min(MAXP, Math.round(p.flames))), fl = p.flicker / 100, gust = p.gusts / 100, wid = 0.55 + 0.9 * (p.width / 100);
+    const P8 = palOf(p.colors);
     for (let j = 0; j < P; j++) {
-      dips[j] = 0;
-      events(seed, 20 + j, t, 8 + j * 1.7, 0.3, 2.2, (age) => {
-        const a = age / 2.2;
-        const d = a < 0.12 ? smooth(a / 0.12) : 1 - smooth((a - 0.12) / 0.88);
-        if (d > dips[j]) dips[j] = d;
-      });
-      const g = dips[j];
-      lvl[j] = (0.8 + 0.22 * (vnoise(t * 0.55 + j * 9.1, seed) - 0.5) + 0.12 * (vnoise(t * 1.8 + j * 4.3, seed + 1) - 0.5))
+      const pos = ((j + 0.5) / P) * (n - 1) + (rand(seed, j, 90) - 0.5) * (n / P) * 0.3;
+      let g = 0;
+      if (gust > 0) {
+        events(seed, 20 + j, t, (14 - 11 * gust) + j * 1.7, 0.3 + 0.5 * gust, 2.2, age => {
+          const a = age / 2.2, d = a < 0.12 ? smooth(a / 0.12) : 1 - smooth((a - 0.12) / 0.88);
+          if (d > g) g = d;
+        });
+      }
+      lvl[j] = (0.8 + 0.45 * fl * (vnoise(t * 0.55 + j * 9.1, seed) - 0.5) + 0.25 * fl * (vnoise(t * 1.8 + j * 4.3, seed + 1) - 0.5))
         * (1 - 0.5 * g) + g * 0.18 * (vnoise(t * 1.8 + j, seed + 2) - 0.5);
-      hw[j] = 4.5 + 1.6 * vnoise(t * 0.35 + j * 3.3, seed + 4) - 1.5 * g;
-      cen[j] = pos[j] + 1.6 * (vnoise(t * 0.4 + j * 7.7, seed + 6) - 0.5);
+      hw[j] = (4.5 + 1.6 * vnoise(t * 0.35 + j * 3.3, seed + 4) - 1.5 * g) * wid * (n / 73) * (3 / Math.max(P, 2)) * 1.4;
+      cen[j] = pos + 1.6 * fl * 2 * (vnoise(t * 0.4 + j * 7.7, seed + 6) - 0.5);
     }
     out.fill(0);
     for (let i = 0; i < n; i++) {
       let I = 0;
       for (let j = 0; j < P; j++) { const q = (i - cen[j]) / hw[j]; I += lvl[j] / (1 + q * q * 1.6); }
-      const w = sat(I);
-      // edge: deep amber, core: warm gold (green kept below ~100)
-      add(out, i, (0.62 + 0.38 * w) * I + 0.05, (0.09 + 0.3 * w * w) * I, 0.05 * w * w * I);
+      paletteInto(P8, sat(I), out, i, Math.min(1, I) + 0.05);
     }
     clampOut(out);
   };
@@ -250,18 +283,20 @@ const SKY = pal([
   [0.00, 1.00, 0.32, 0.00], [0.22, 1.00, 0.13, 0.00], [0.48, 0.92, 0.03, 0.22],
   [0.75, 0.55, 0.00, 0.50], [1.00, 0.25, 0.00, 0.45],
 ]);
-function sunset(seed, { n }) {
+function sunset(seed, { n, p }) {
   return (t, out) => {
     out.fill(0);
-    const sun = (n - 1) * (0.5 + 0.6 * (vnoise(t * 0.04, seed) - 0.5) + 0.12 * Math.sin(t * 0.09));
+    const P8 = palOf(p.colors), glow = rgb01(p.colors[0]);
+    const dr = p.drift / 100, sz = 0.4 + 1.2 * (p.sun / 100);
+    const sun = (n - 1) * (0.5 + dr * 1.2 * (vnoise(t * 0.04, seed) - 0.5) + dr * 0.24 * Math.sin(t * 0.09));
     const breath = 0.86 + 0.14 * Math.sin(t * 0.5);
-    const reach = n * (0.48 + 0.08 * Math.sin(t * 0.12 + 1));
+    const reach = n * (0.48 + 0.08 * Math.sin(t * 0.12 + 1)) * (0.7 + 0.3 * sz);
     for (let i = 0; i < n; i++) {
       const d = Math.abs(i - sun) / reach + 0.1 * (vnoise2(i * 0.05, t * 0.08, seed + 1) - 0.5);
       const haze = 0.7 + 0.3 * vnoise2(i * 0.12 + t * 0.45, t * 0.12, seed + 2);
-      paletteInto(SKY, sat(d), out, i, haze * breath);
-      const s = (i - sun) / 5.5, g = Math.exp(-s * s) * (0.75 + 0.25 * breath);
-      add(out, i, g, g * 0.26, g * 0.04);
+      paletteInto(P8, sat(d), out, i, haze * breath);
+      const s = (i - sun) / (5.5 * sz), g = Math.exp(-s * s) * (0.75 + 0.25 * breath);
+      add(out, i, g * glow[0], g * glow[1], g * glow[2]);
     }
     clampOut(out);
   };
@@ -304,155 +339,178 @@ function forest(seed, { n }) {
   };
 }
 
-function storm(seed, { n }) {
-  let OUT = null;
+function storm(seed, { n, p }) {
+  let OUT = null, P8 = null, boltC = [1, 1, 1];
   const bolt = (age, k, lane) => {
     if (age >= 1.6) return;
+    const S = 0.25 + 0.75 * (p.strength / 100);
     const P = ev(seed, lane, k, 0) * (n - 1), W = 6 + 8 * ev(seed, lane, k, 1);
-    const cnt = 1 + Math.floor(ev(seed, lane, k, 2) * 3);           // 1-3 flashes
+    const cnt = 1 + Math.floor(ev(seed, lane, k, 2) * 3);
     let off = 0, f = 0;
     for (let j = 0; j < cnt; j++) {
       const a = age - off;
       if (a >= 0) f = Math.max(f, (j === 0 ? 0.65 : 1) * (0.75 + 0.25 * ev(seed, lane, k, 5 + j)) * Math.exp(-a / 0.14));
       off += 0.13 + 0.2 * ev(seed, lane, k, 10 + j);
     }
-    const glow = Math.exp(-age / 0.6) * 0.18;
+    f *= S;
+    const glow = Math.exp(-age / 0.6) * 0.18 * S;
     for (let i = 0; i < n; i++) {
       const d = Math.abs(i - P + 3 * (ev(seed, lane, k, 3) - 0.5)) / W;
       const core = f * Math.exp(-d * d * 4), wide = (f * 0.45 + glow) * Math.exp(-d * d * 0.6);
-      add(OUT, i, core * 0.85 + wide * 0.3, core * 0.9 + wide * 0.4, core + wide);
+      const v = core + wide * 0.4;
+      add(OUT, i, boltC[0] * v, boltC[1] * v, boltC[2] * v);
     }
   };
   return (t, out) => {
     OUT = out;
+    const cols = p.colors, last = cols[cols.length - 1];
+    P8 = palOf(cols.length > 2 ? cols.slice(0, -1) : cols.slice(0, 1).concat([cols[0].map(v => v * 2.5)]));
+    boltC = [last[0] / 255, last[1] / 255, last[2] / 255];
+    const mv = 0.05 + 0.3 * (p.clouds / 100);
     out.fill(0);
     for (let i = 0; i < n; i++) {
-      const d = sstep(0.25, 0.85, fbm2(i * 0.06 - t * 0.18, t * 0.06, seed));
-      add(out, i, 0, 0.05 + 0.06 * d, 0.12 + 0.26 * d);
+      const d = sstep(0.25, 0.85, fbm2(i * 0.06 - t * mv, t * 0.06, seed));
+      paletteInto(P8, d, out, i);
     }
-    events(seed, 1, t, 3.6, 0.45, 1.6, bolt);
-    events(seed, 2, t, 5.3, 0.3, 1.6, bolt);
+    const L = p.lightning / 100;
+    if (L > 0) {
+      events(seed, 1, t, 9 - 7 * L, 0.25 + 0.4 * L, 1.6, bolt);
+      events(seed, 2, t, 13 - 9 * L, 0.15 + 0.3 * L, 1.6, bolt);
+    }
     clampOut(out);
   };
 }
 
-function rain(seed, { n }) {
-  let OUT = null;
+function rain(seed, { n, p }) {
+  let OUT = null, cD = [0, 0.5, 1], cS = [0.3, 0.65, 1];
   const drop = (age, k, lane) => {
     const speed = 2.5 + 2 * ev(seed, lane, k, 0), travel = 3 + 3 * ev(seed, lane, k, 1);
     const T = travel / speed, dur = T + 0.9;
     if (age >= dur) return;
     const dir = ev(seed, lane, k, 2) < 0.5 ? -1 : 1, x0 = ev(seed, lane, k, 3) * (n - 1);
-    const b = 0.5 + 0.35 * ev(seed, lane, k, 4);
+    const b = 0.5 + 0.35 * ev(seed, lane, k, 4) * (0.4 + 1.2 * p.variation / 100);
+    const len = 1 + 5 * (p.length / 100);
     if (age < T) {
-      const head = x0 + dir * speed * age, len = 3, fin = sstep(0, 0.25, age);
+      const head = x0 + dir * speed * age, fin = sstep(0, 0.25, age);
       for (let i = Math.max(0, Math.floor(head - len - 1)); i <= Math.min(n - 1, Math.ceil(head + len + 1)); i++) {
-        const u = (i - head) * dir;              // > 0 ahead of the head
+        const u = (i - head) * dir;
         const w = u > 0 ? Math.max(0, 1 - u * 1.5) : Math.max(0, 1 + u / len);
         const v = b * fin * w * w;
-        add(OUT, i, 0, v * 0.5, v);
+        add(OUT, i, cD[0] * v, cD[1] * v, cD[2] * v);
       }
     } else {
       const a = age - T, end = x0 + dir * travel, hw = 1 + 2.5 * a, e = b * (0.55 + 0.25 * sstep(0, 0.12, a)) * Math.exp(-a / 0.35);
       for (let i = Math.max(0, Math.floor(end - 2 * hw)); i <= Math.min(n - 1, Math.ceil(end + 2 * hw)); i++) {
         const q = (i - end) / hw, v = e * Math.exp(-q * q);
-        add(OUT, i, v * 0.3, v * 0.65, v);
+        add(OUT, i, cS[0] * v, cS[1] * v, cS[2] * v);
       }
     }
   };
   return (t, out) => {
     OUT = out;
+    const cols = p.colors, sky = cols[0];
+    cD = rgb01(cols[Math.min(1, cols.length - 1)]); cS = rgb01(cols[cols.length - 1]);
     out.fill(0);
     for (let i = 0; i < n; i++) {
-      const m = vnoise2(i * 0.08, t * 0.1, seed + 2);
-      add(out, i, 0, 0.05 + 0.01 * m, 0.11 + 0.04 * m);
+      const m = 0.8 + 0.4 * vnoise2(i * 0.08, t * 0.1, seed + 2);
+      add(out, i, sky[0] / 255 * m, sky[1] / 255 * m, sky[2] / 255 * m);
     }
-    for (let lane = 0; lane < 5; lane++) events(seed, lane, t, 1.7 + lane * 0.3, 0.6, 4, drop);
+    const D = p.drops / 100, lanes = 1 + Math.round(6 * D);
+    for (let lane = 0; lane < lanes; lane++) events(seed, lane, t, 1.7 + lane * 0.3, 0.3 + 0.5 * D, 4, drop);
     clampOut(out);
   };
 }
 
 // ---- emergency lights ----
 // Flash tables: [start, end] in seconds within the pattern period, per colour. Every on/off
-// lasts ≥ 0.3 s: the bar sometimes holds a streamed frame ~330 ms, which would swallow a
-// shorter flash and break the rhythm.
-const POLICE = [
-  { period: 1.6, red: [0, 0.4], blue: [0.8, 1.2], white: [] },
-  { period: 2.4, red: [0, 0.32, 0.5, 0.82], blue: [1.2, 1.52, 1.7, 2.02], white: [] },
-  { period: 2.0, red: [0, 0.6], blue: [1.0, 1.6], white: [0.6, 0.95] },
-];
+// lasts ≥ 0.3 s at rate 50: the bar sometimes holds a streamed frame ~330 ms, which would
+// swallow a shorter flash and break the rhythm.
+const POLICE = {
+  single: { period: 1.6, a: [0, 0.4], b: [0.8, 1.2], w: [] },
+  double: { period: 2.4, a: [0, 0.32, 0.5, 0.82], b: [1.2, 1.52, 1.7, 2.02], w: [] },
+  white: { period: 2.0, a: [0, 0.6], b: [1.0, 1.6], w: [0.6, 0.95] },
+};
 const inFlash = (list, x) => {
   for (let i = 0; i < list.length; i += 2) if (x >= list[i] && x < list[i + 1]) return 1 - 0.25 * sat((x - list[i]) / (list[i + 1] - list[i]));
   return 0;
 };
-function police(seed, { n }) {
-  const half = (n - 1) / 2;
+function police(seed, { n, p }) {
+  const half = (n - 1) / 2, keys = Object.keys(POLICE);
   return (t, out) => {
     out.fill(0);
-    const block = Math.floor(t / 6);
-    const pat = POLICE[Math.floor(rand(seed, block, 3) * POLICE.length)];
-    const x = (t - block * 6) % pat.period;
-    const r = inFlash(pat.red, x), b = inFlash(pat.blue, x), w = inFlash(pat.white, x);
-    // takedown: occasionally both halves flash white twice
-    const tk = rand(seed, block, 4) < 0.25 ? inFlash([4.3, 4.65, 4.95, 5.3], t - block * 6) : 0;
+    const k = Math.pow(2, (p.rate - 50) / 40);              // rate 50 = as designed
+    const tt = t * k, block = Math.floor(tt / 6);
+    const pat = POLICE[p.pattern === 'mix' || !POLICE[p.pattern] ? keys[Math.floor(rand(seed, block, 3) * keys.length)] : p.pattern];
+    const x = (tt - block * 6) % pat.period;
+    const r = inFlash(pat.a, x), b = inFlash(pat.b, x), w = inFlash(pat.w, x);
+    const tk = p.pattern === 'mix' && rand(seed, block, 4) < 0.25 ? inFlash([4.3, 4.65, 4.95, 5.3], tt - block * 6) : 0;
+    const cols = p.colors, A = rgb01(cols[0]), B = rgb01(cols[Math.min(1, cols.length - 1)]), W = rgb01(cols.length > 2 ? cols[cols.length - 1] : [255, 255, 255]);
     for (let i = 0; i < n; i++) {
-      const side = sstep(-1.5, 1.5, i - half);      // 0 = LED-1 half, 1 = other half
-      const mod = 0.78 + 0.22 * Math.cos(((i % 12) / 12) * Math.PI * 2);   // light-head modules
-      const R = r * (1 - side) * mod, B = b * side * mod, W = Math.max(w * Math.exp(-(((i - half) / 5) ** 2)), tk) * mod;
-      add(out, i, R + W, 0.1 * B + W, B + W);
+      let side;
+      if (p.split === 'whole') side = -1;
+      else if (p.split === 'thirds') side = i < n / 3 ? 0 : i >= (2 * n) / 3 ? 1 : 0.5;
+      else side = sstep(-1.5, 1.5, i - half);
+      const mod = 0.78 + 0.22 * Math.cos(((i % 12) / 12) * Math.PI * 2);
+      let ka, kb;
+      if (side < 0) { ka = r; kb = b; } else if (side === 0.5) { ka = kb = 0; } else { ka = r * (1 - side); kb = b * side; }
+      const kw = Math.max(w * (side === 0.5 || side < 0 ? 1 : Math.exp(-(((i - half) / 5) ** 2))), tk);
+      for (let c = 0; c < 3; c++) out[i * 3 + c] = (A[c] * ka + B[c] * kb + W[c] * kw) * mod;
     }
     clampOut(out);
   };
 }
 
-function ambulance(seed, { n }) {
-  const beacons = [
-    { at: 0.18, col: [1, 0, 0], ph: 0 }, { at: 0.5, col: [1, 0.9, 0.85], ph: Math.PI }, { at: 0.82, col: [1, 0, 0], ph: Math.PI * 0.5 },
-  ];
-  const rate = 0.5 + 0.06 * rand(seed, 0, 5);   // slow sweep: survives uneven frames
+function ambulance(seed, { n, p }) {
+  const beacons = [{ at: 0.18, ph: 0 }, { at: 0.5, ph: Math.PI }, { at: 0.82, ph: Math.PI * 0.5 }];
+  const base = 0.5 + 0.06 * rand(seed, 0, 5);
   return (t, out) => {
     out.fill(0);
-    for (const bc of beacons) {
+    const rate = base * Math.pow(2, (p.rate - 50) / 40), wk = 0.5 + p.width / 100;
+    const cols = p.colors;
+    beacons.forEach((bc, j) => {
+      const col = rgb01(cols[j % cols.length]);
       const phase = t * rate * Math.PI * 2 + bc.ph;
       const I = Math.pow(0.5 + 0.5 * Math.cos(phase), 2);
-      const c = bc.at * (n - 1) + 5 * Math.sin(phase), wd = 3 + 8 * I;
+      const c = bc.at * (n - 1) + 5 * Math.sin(phase), wd = (3 + 8 * I) * wk;
       for (let i = 0; i < n; i++) {
         const q = (i - c) / wd, v = I * Math.exp(-q * q);
-        add(out, i, bc.col[0] * v, bc.col[1] * v, bc.col[2] * v);
+        add(out, i, col[0] * v, col[1] * v, col[2] * v);
       }
-    }
+    });
     clampOut(out);
   };
 }
 
-function party(seed, { n, audio }) {
+function party(seed, { n, audio, p }) {
   const BEAT = 0.8;                      // 75 BPM at speed 50 (bar shows ~10 uneven fps)
   const V = new Float32Array(n), H = new Float32Array(n);   // strongest burst per LED (max blend keeps colours pure)
   const RING = 24;
-  const ring = new Float64Array(RING * 4);   // live mic: [time, pos, hue, strength]
+  const ring = new Float64Array(RING * 4);   // live mic: [time, pos, palette x, strength]
   let ringN = 0, lastBeats = -1, lastT = -1;
-  const burst = (age, c, hue, s) => {
+  const burst = (age, c, x, s) => {
     if (age < 0 || age > 2.6) return;
-    const hw = 1.5 + 4.5 * sstep(0, 0.5, age), e = s * Math.exp(-age / 0.7) * sstep(0, 0.05, age);
+    const sz = 0.5 + p.size / 100;
+    const hw = (1.5 + 4.5 * sstep(0, 0.5, age)) * sz, e = s * Math.exp(-age / 0.7) * sstep(0, 0.05, age);
     for (let i = Math.max(0, Math.floor(c - 2 * hw)); i <= Math.min(n - 1, Math.ceil(c + 2 * hw)); i++) {
       const q = (i - c) / hw, v = e * Math.exp(-q * q);
-      if (v > V[i]) { V[i] = v; H[i] = hue; }
+      if (v > V[i]) { V[i] = v; H[i] = x; }
     }
   };
   return (t, out) => {
     V.fill(0);
-    const live = audio && audio.state === 'live';
+    const live = p.react && audio && audio.state === 'live';
+    const varK = p.variation / 100, per = 0.4 + 1.6 * (p.bursts / 100);
     let wash = 0;
     if (live) {
       const beats = audio.beats | 0, lvl = Math.min(1, audio.level || 0);
       if (lastBeats < 0 || t < lastT) lastBeats = beats;
       while (lastBeats < beats) {
         lastBeats++;
-        const cnt = 1 + Math.floor(rand(seed, lastBeats, 1) * 1.6);
+        const cnt = Math.max(1, Math.floor(per + rand(seed, lastBeats, 1)));
         for (let j = 0; j < cnt; j++) {
           const o = (ringN % RING) * 4;
           ring[o] = t; ring[o + 1] = rand(seed, lastBeats, 2 + j) * (n - 1);
-          ring[o + 2] = t * 22 + rand(seed, lastBeats, 6 + j) * 140; ring[o + 3] = 0.55 + 0.45 * Math.max(lvl, 0.4);
+          ring[o + 2] = lastBeats * 0.2 + varK * rand(seed, lastBeats, 6 + j); ring[o + 3] = 0.55 + 0.45 * Math.max(lvl, 0.4);
           ringN++;
         }
       }
@@ -462,43 +520,46 @@ function party(seed, { n, audio }) {
       lastBeats = -1;
       const k1 = Math.floor(t / BEAT);
       for (let k = k1 - 4; k <= k1; k++) {
-        const cnt = rand(seed, k, 1) < 0.25 ? 2 : 1;          // mostly one burst per beat
-        for (let j = 0; j < cnt; j++) burst(t - k * BEAT, rand(seed, k, 2 + j) * (n - 1), k * BEAT * 22 + rand(seed, k, 6 + j) * 140, 0.8 + 0.2 * rand(seed, k, 9 + j));
+        const cnt = Math.max(1, Math.floor(per + rand(seed, k, 1)));
+        for (let j = 0; j < cnt; j++) burst(t - k * BEAT, rand(seed, k, 2 + j) * (n - 1), k * 0.2 + varK * rand(seed, k, 6 + j), 0.8 + 0.2 * rand(seed, k, 9 + j));
       }
     }
     lastT = t;
     out.fill(0);
     for (let i = 0; i < n; i++) {
-      addHsv(out, i, t * 22 + (i / n) * 90 + 180, 1, wash * Math.max(0, 1 - V[i] * 5));
-      if (V[i] > 0.003) addHsv(out, i, H[i], 1, V[i]);
+      if (wash > 0) cycInto(p.colors, t * 0.06 + i / n, out, i, wash * Math.max(0, 1 - V[i] * 5));
+      if (V[i] > 0.003) cycInto(p.colors, H[i], out, i, V[i]);
     }
     clampOut(out);
   };
 }
 
-function neon(seed, { n }) {
-  const T = Math.max(2, Math.round(n / 18)), gap = 2;
-  const len = (n - (T - 1) * gap) / T;
-  const F = new Float32Array(T);
+function neon(seed, { n, p }) {
+  const F = new Float32Array(8);
   return (t, out) => {
     out.fill(0);
-    for (let j = 0; j < T; j++) F[j] = 0.94 + 0.06 * vnoise(t * 1.3 + j * 7.1, seed);
-    // a tube buzzes: a few uneven dips, then steadies
-    events(seed, 0, t, 3.5, 0.4, 1.1, (age, k) => {
-      const j = Math.floor(ev(seed, 0, k, 0) * T), step = Math.floor(age / 0.13);
-      const v = rand(seed, k * 31 + step, 50);
-      F[j] *= v < 0.4 ? 0.12 + v : 0.85 + 0.15 * v;
-    });
+    const T = Math.max(2, Math.min(8, Math.round(p.tubes * n / 73))), gap = 2, fl = p.flicker / 100;
+    const len = (n - (T - 1) * gap) / T;
+    for (let j = 0; j < T; j++) F[j] = 1 - 0.12 * fl + 0.12 * fl * vnoise(t * 1.3 + j * 7.1, seed);
+    if (fl > 0) {
+      events(seed, 0, t, 7 - 5 * fl, 0.2 + 0.4 * fl, 1.1, (age, k) => {
+        const j = Math.floor(ev(seed, 0, k, 0) * T), step = Math.floor(age / 0.13);
+        const v = rand(seed, k * 31 + step, 50);
+        F[j] *= v < 0.4 ? 0.12 + v : 0.85 + 0.15 * v;
+      });
+    }
+    const cols = p.colors;
     for (let j = 0; j < T; j++) {
       const w = 0.5 + 0.5 * Math.sin(Math.PI * 2 * (t / 20 + j * 0.27 + rand(seed, j, 60) * 0.1));
       let m = sstep(0.38, 0.62, w);
       if (j % 2) m = 1 - m;
-      const r = lerp(1, 0, m), g = lerp(0, 0.72, m), b = lerp(0.55, 1, m);
+      const a = rgb01(cols[j % cols.length]), b = rgb01(cols[(j + 1) % cols.length]);
+      const r = lerp(a[0], b[0], m), g = lerp(a[1], b[1], m), bl = lerp(a[2], b[2], m);
       const s = j * (len + gap), e = s + len;
       for (let i = Math.max(0, Math.floor(s - 1)); i <= Math.min(n - 1, Math.ceil(e)); i++) {
         const inside = i >= s && i < e - 0.001;
         const k = inside ? (i - s < 1 || e - i < 2 ? 0.7 : 1) : 0.06;
-        add(out, i, r * k * F[j], g * k * F[j], b * k * F[j]);
+        add(out, i, r * k * F[j], g * k * F[j], bl * k * F[j]);
       }
     }
     clampOut(out);
@@ -517,7 +578,7 @@ function rainbow(seed, { n }) {
   };
 }
 
-function daycycle(seed, { n, now }) {
+function daycycle(seed, { n, now, p }) {
   const a = [0, 0, 0], b = [0, 0, 0];
   return (t, out) => {
     const d = new Date(now());
@@ -528,7 +589,7 @@ function daycycle(seed, { n, now }) {
     for (let i = 0; i < n; i++) {
       const x = i / (n - 1), w = smooth(0.5 + 0.5 * Math.sin((x - 0.5) * Math.PI));
       const r = lerp(a[0], b[0], w) / 255, g = lerp(a[1], b[1], w) / 255, bl = lerp(a[2], b[2], w) / 255;
-      const cl = sstep(0.5, 0.82, fbm2(i * 0.06 - t * 0.15, t * 0.04, seed));
+      const cl = sstep(0.5, 0.82, fbm2(i * 0.06 - t * 0.15, t * 0.04, seed)) * Math.min(1.3, (p?.clouds ?? 50) / 50);
       const grey = 0.5 * lum;
       // day: clouds whiten/grey the sky; night: they darken it
       const R = lerp(r, lerp(r * 0.45, grey, day), cl * 0.75), G = lerp(g, lerp(g * 0.45, grey, day), cl * 0.75), B = lerp(bl, lerp(bl * 0.45, grey * 1.08, day), cl * 0.75);
@@ -624,10 +685,10 @@ export const speedK = s => Math.pow(2, (Math.max(1, Math.min(100, +s || 50)) - 5
  * Generator for a live scene. ctx: { n = 73, seed = liveSeed(id), audio = null, now = Date.now }.
  * Returns (t scene-seconds, out Float32Array(n*3)) => void.
  */
-export function createLive(id, { n = 73, seed = liveSeed(id), audio = null, now = () => Date.now() } = {}) {
+export function createLive(id, { n = 73, seed = liveSeed(id), audio = null, now = () => Date.now(), p = resolveParams(id) } = {}) {
   const make = LIVE[id];
   if (!make) throw new Error(`No live scene ${id}`);
-  return make(seed >>> 0, { n, audio, now });
+  return make(seed >>> 0, { n, audio, now, p });
 }
 
 /**
@@ -650,171 +711,187 @@ export function sceneClock(id, real, speed) {
 // apart, some held ~330 ms), and camera footage shows its own running mode (59 mode 2) steps
 // the painted list one LED at a time on a perfectly regular clock instead. So the ambient
 // scenes paint one seamless 73-LED texture (flame tongues, wave crests...) and let the bar
-// scroll it. Every `refresh` seconds the app cross-fades to a gently varied texture over a
+// scroll it. Every `change` seconds the app cross-fades to a gently varied texture over a
 // few sends, each rotated to where the bar's scroll has got to, so the motion carries on
 // without a visible restart. Twinkly (mode 6) does the same for stars. Like WLED/Twinkly
 // "upload and let the controller play" rather than Hyperion-style host frame streaming.
 //
-// spec: mode (2 running, 6 twinkly), v50 = LEDs/s at speed 50 (scaled by speedK), dir
-// (0 toward LED N), refresh s (0 = never), paint(seed, n, e, out) adds linear RGB for texture
-// epoch e (integer). Textures wrap seamlessly (index arithmetic mod n).
+// spec: mode (2 running, 6 twinkly), v50 = LEDs/s at speed 50 (scaled by speedK).
+// paint(seed, n, e, out, p) adds linear RGB for texture epoch e (integer) with scene params p
+// (sceneparams.js). Textures wrap seamlessly (index arithmetic mod n). Drift direction and the
+// change period come from p.dir / p.change.
 const cdist = (i, c, n) => { const d = Math.abs(((i - c) % n + n) % n); return Math.min(d, n - d); };
 /** Seamless 1-D noise around the ring: sum of integer-frequency cosines, [0,1]. */
-function ringNoise(seed, i, n, e, j) {
+function ringNoise(seed, i, n, e, j, base = 1) {
   let v = 0, w = 0;
-  for (let k = 1; k <= 4; k++) {
-    const a = 1 / k, ph = 6.2832 * rand(seed, k, j) + 0.7 * (rand(seed, k + e * 13 + 1, j) - 0.5);   // epochs drift, not reshuffle
+  for (let k = base; k < base + 4; k++) {
+    const a = base / k, ph = 6.2832 * rand(seed, k, j) + 0.7 * (rand(seed, k + e * 13 + 1, j) - 0.5);   // epochs drift, not reshuffle
     v += a * Math.cos(6.2832 * k * i / n + ph); w += a;
   }
   return 0.5 + 0.5 * v / w;
 }
-/** Per-epoch variation: v(e) for item j, blended softly from the item's base value. */
+/** Per-epoch variation: v(e) for item j. */
 const vary = (seed, j, e, amt) => (rand(seed, j, 500 + e) - 0.5) * amt;
+const V = p => (p.variation ?? 50) / 50;          // 0..2, 1 = as designed
 
-function fireTex(seed, n, e, out) {
-  const heat = new Float32Array(n);
-  for (let i = 0; i < n; i++) heat[i] = 0.13 + 0.09 * ringNoise(seed, i, n, e, 1);
-  const T = Math.max(3, Math.round(n / 15));
+function fireTex(seed, n, e, out, p) {
+  const heat = new Float32Array(n), v = V(p);
+  const ember = 0.03 + 0.3 * (p.embers / 100), hk = 0.3 + (p.heat / 100), sz = 0.45 + 1.1 * (p.size / 100);
+  for (let i = 0; i < n; i++) heat[i] = ember * (0.6 + 0.8 * ringNoise(seed, i, n, e, 1));
+  const T = Math.max(1, Math.round(p.flames * n / 73));
   for (let j = 0; j < T; j++) {
-    const c = (j + 0.5 + 0.5 * (rand(seed, j, 1) - 0.5)) * n / T + vary(seed, j, e, 1.5);
-    const hw = 5 + 3.5 * rand(seed, j, 2) + vary(seed, j + 50, e, 1.2);
-    const peak = 0.38 + 0.4 * rand(seed, j, 3) + vary(seed, j + 90, e, 0.16);
+    const c = (j + 0.5 + 0.5 * v * (rand(seed, j, 1) - 0.5)) * n / T + vary(seed, j, e, 1.5 * v);
+    const hw = (5 + 3.5 * v * rand(seed, j, 2)) * sz * Math.min(1.4, 5 / T * 1.1) + vary(seed, j + 50, e, 1.2);
+    const peak = hk * (0.62 + 0.4 * v * (rand(seed, j, 3) - 0.5)) + vary(seed, j + 90, e, 0.16 * v);
     for (let i = 0; i < n; i++) {
-      const d = cdist(i, c, n) / hw;
+      const d = cdist(i, c, n) / Math.max(1.5, hw);
       if (d < 1) { const q = 1 - d * d; heat[i] += peak * q * q; }
     }
-    // a lick beside the bigger tongues
     if (rand(seed, j, 4) < 0.5) {
-      const c2 = c + (rand(seed, j, 5) < 0.5 ? -1 : 1) * (hw + 1), p2 = peak * 0.4;
-      for (let i = 0; i < n; i++) { const d = cdist(i, c2, n) / 3.2; if (d < 1) { const q = 1 - d * d; heat[i] += p2 * q * q; } }
+      const c2 = c + (rand(seed, j, 5) < 0.5 ? -1 : 1) * (hw + 1), p2 = peak * 0.4, w2 = 3.2 * sz;
+      for (let i = 0; i < n; i++) { const d = cdist(i, c2, n) / w2; if (d < 1) { const q = 1 - d * d; heat[i] += p2 * q * q; } }
     }
   }
-  for (let i = 0; i < n; i++) paletteInto(FIRE, Math.min(1, heat[i]), out, i);
+  const P8 = palOf(p.colors);
+  for (let i = 0; i < n; i++) paletteInto(P8, Math.min(1, heat[i]), out, i);
 }
 
-function oceanTex(seed, n, e, out) {
-  const W = Math.max(2, Math.round(n / 17));
+function oceanTex(seed, n, e, out, p) {
+  const W = Math.max(1, Math.round(p.waves * n / 73)), v = V(p), lk = 0.5 + p.length / 100, foam = p.foam / 100;
   const h = new Float32Array(n);
   for (let j = 0; j < W; j++) {
-    const c = (j + 0.5 * rand(seed, j, 1)) * n / W + vary(seed, j, e, 2);
-    const wd = 6 + 5 * rand(seed, j, 2), amp = 0.65 + 0.3 * rand(seed, j, 3) + vary(seed, j + 40, e, 0.2);
+    const c = (j + 0.5 * v * rand(seed, j, 1)) * n / W + vary(seed, j, e, 2 * v);
+    const wd = (6 + 5 * rand(seed, j, 2)) * lk * Math.min(1.5, 4 / W), amp = 0.65 + 0.3 * v * rand(seed, j, 3) + vary(seed, j + 40, e, 0.2 * v);
     for (let i = 0; i < n; i++) {
       const u = (((i - c) % n) + n) % n, x = u > n / 2 ? u - n : u;     // signed ring distance
       const s = x > 0 ? x / (0.5 * wd) : x / wd;                         // steep front, long back
       h[i] += amp * Math.exp(-s * s);
     }
   }
+  const P8 = palOf(p.colors);
   for (let i = 0; i < n; i++) {
-    const depth = ringNoise(seed, i, n, e, 3), a = sat(h[i]), b = sstep(0.75, 1.1, h[i]);
-    let r = 0, g = 0.05 + 0.04 * depth, bl = 0.16 + 0.1 * depth;
-    g = lerp(g, 0.32, a); bl = lerp(bl, 1, a);
-    r = lerp(r, 0.12, b); g = lerp(g, 0.75, b);
-    add(out, i, r, g, bl);
+    const depth = ringNoise(seed, i, n, e, 3), a = sat(h[i]), b = sstep(1.1 - 0.6 * foam, 1.25 - 0.4 * foam, h[i]) * (0.3 + foam);
+    paletteInto(P8, sat(0.2 * depth + 0.55 * a + 0.35 * b), out, i);
   }
 }
 
-function auroraTex(seed, n, e, out) {
+function auroraTex(seed, n, e, out, p) {
+  const P8 = palOf(p.colors), cur = Math.max(1, Math.round(p.curtains)), sh = p.shimmer / 100, v = V(p);
+  const bg = rgb01(p.colors[0]);
   for (let i = 0; i < n; i++) {
-    const A = ringNoise(seed, i, n, e, 1), C = ringNoise(seed, i, n, e, 2), V = ringNoise(seed, i, n, e, 4);
-    const I = sstep(0.35, 0.75, A), edge = 4 * I * (1 - I), v = sat(edge * 0.7 + sstep(0.6, 0.85, V) * 0.6);
-    let r = 0, g = lerp(1, 0.7, C), b = lerp(0.25, 0.65, C);
-    r = lerp(r, 0.45, v); g = lerp(g, 0.05, v); b = lerp(b, 0.9, v);
-    add(out, i, r * I, g * I, b * I + 0.06);
+    const A = ringNoise(seed, i, n, e, 1, cur), C = ringNoise(seed, i, n, e, 2, cur), Vv = ringNoise(seed, i, n, e, 4, cur + 1);
+    const I = sstep(0.35, 0.75, A), edge = 4 * I * (1 - I), tip = sat(edge * 0.7 * sh + sstep(0.6, 0.85, Vv) * 0.6 * sh);
+    // body runs along the middle of the palette, edges/tips toward its last stop
+    const x = 0.34 + 0.33 * C * Math.min(1, v) + (0.95 - 0.34) * tip;
+    paletteInto(P8, Math.min(1, x), out, i, I);
+    add(out, i, bg[0], bg[1], bg[2]);
   }
 }
 
-function rainbowTex(seed, n, e, out) {
-  for (let i = 0; i < n; i++) addHsv(out, i, (i / n) * 360, 1, 0.9);
+function rainbowTex(seed, n, e, out, p) {
+  for (let i = 0; i < n; i++) cycInto(p.colors, (i / n) * Math.max(1, Math.round(p.bands)), out, i, 0.95);
 }
 
-function lavaTex(seed, n, e, out) {
-  for (let i = 0; i < n; i++) add(out, i, 0.12, 0, 0.01);
-  const B = Math.max(3, Math.round(n / 14));
+function lavaTex(seed, n, e, out, p) {
+  const bg = rgb01(p.colors[0]), v = V(p), sz = 0.5 + p.size / 100;
+  for (let i = 0; i < n; i++) add(out, i, bg[0], bg[1], bg[2]);
+  const B = Math.max(1, Math.round(p.blobs * n / 73)), blobs = p.colors.length > 1 ? p.colors.slice(1) : p.colors;
   for (let j = 0; j < B; j++) {
-    const c = (j + 0.6 * rand(seed, j, 1)) * n / B + vary(seed, j, e, 2), hw = 4 + 3 * rand(seed, j, 2) + vary(seed, j + 30, e, 1.5);
-    const col = LAVA[j % LAVA.length];
+    const c = (j + 0.6 * v * rand(seed, j, 1)) * n / B + vary(seed, j, e, 2 * v);
+    const hw = (4 + 3 * rand(seed, j, 2)) * sz * Math.min(1.4, 5 / B) + vary(seed, j + 30, e, 1.5 * v);
+    const x = (j / blobs.length + v * 0.5 * rand(seed, j, 7)) % 1;
+    const tmp = [0, 0, 0];
+    cycInto(blobs, x, tmp, 0, 0.95);
     for (let i = 0; i < n; i++) {
-      const d = cdist(i, c, n) / hw;
-      if (d < 1) { const w = smooth(1 - d) * 0.95; add(out, i, col[0] * w, col[1] * w, col[2] * w); }
+      const d = cdist(i, c, n) / Math.max(1.5, hw);
+      if (d < 1) { const w = smooth(1 - d); add(out, i, tmp[0] * w, tmp[1] * w, tmp[2] * w); }
     }
   }
 }
 
-function forestTex(seed, n, e, out) {
+function forestTex(seed, n, e, out, p) {
+  const P8 = palOf(p.colors.length > 2 ? p.colors.slice(0, -1) : p.colors), sun = rgb01(p.colors[p.colors.length - 1]);
+  const dens = 0.6 + 1.2 * (p.leaves / 100), v = V(p);
   for (let i = 0; i < n; i++) {
-    const a = sat(ringNoise(seed, i, n, e, 1) * 1.4 - 0.2);
-    add(out, i, 0.05, lerp(0.08, 0.5, a), 0);
+    const a = sat(ringNoise(seed, i, n, e, 1, Math.max(1, Math.round(dens * 1.5))) * 1.4 - 0.2);
+    paletteInto(P8, a, out, i);
   }
-  const S = Math.max(2, Math.round(n / 20));
+  const S = Math.round(p.beams * n / 73);
   for (let j = 0; j < S; j++) {
-    const c = (j + 0.5 * rand(seed, j, 3)) * n / S + vary(seed, j, e, 3), hw = 3 + 1.5 * rand(seed, j, 4);
-    for (let i = 0; i < n; i++) { const q = cdist(i, c, n) / hw, w = 0.7 * Math.exp(-q * q); add(out, i, w * 0.95, w * 0.62, 0); }
+    const c = (j + 0.5 * v * rand(seed, j, 3)) * n / Math.max(1, S) + vary(seed, j, e, 3 * v), hw = 3 + 1.5 * rand(seed, j, 4);
+    for (let i = 0; i < n; i++) { const q = cdist(i, c, n) / hw, w = 0.75 * Math.exp(-q * q); add(out, i, sun[0] * w, sun[1] * w, sun[2] * w); }
   }
 }
 
-function starsTex(seed, n, e, out) {
-  for (let i = 0; i < n; i++) add(out, i, 0, 0.005, 0.05 + 0.03 * ringNoise(seed, i, n, e, 1));
-  const S = Math.max(3, Math.round(n / 5));
+function starsTex(seed, n, e, out, p) {
+  const bg = rgb01(p.colors[0]), starCols = p.colors.length > 1 ? p.colors.slice(1) : [[255, 255, 255]], v = V(p);
+  for (let i = 0; i < n; i++) { const m = 0.7 + 0.6 * ringNoise(seed, i, n, e, 1); add(out, i, bg[0] * m, bg[1] * m, bg[2] * m); }
+  const S = Math.max(2, Math.round(n * (0.06 + 0.3 * p.density / 100)));
   for (let j = 0; j < S; j++) {
     const i = Math.min(n - 1, Math.floor((j + 0.15 + 0.7 * rand(seed, j, 1)) * n / S));
-    const c = STAR_COLS[Math.floor(rand(seed, j, 3) * STAR_COLS.length)], b = 0.35 + 0.65 * rand(seed, j, 2 + e * 7);
-    add(out, i, c[0] * b, c[1] * b, c[2] * b);
+    const c = rgb01(starCols[Math.floor(rand(seed, j, 3) * starCols.length)]), b = 1 - 0.65 * Math.min(1, v * 0.6) * rand(seed, j, 2 + e * 7);
+    out[i * 3] = c[0] * b; out[i * 3 + 1] = c[1] * b; out[i * 3 + 2] = c[2] * b;
   }
 }
 
 export const FLOW = {
-  fire: { mode: 2, v50: 7, dir: 0, refresh: 14, paint: fireTex },
-  ocean: { mode: 2, v50: 5.5, dir: 1, refresh: 20, paint: oceanTex },
-  aurora: { mode: 2, v50: 5, dir: 0, refresh: 24, paint: auroraTex },
-  rainbow: { mode: 2, v50: 6, dir: 0, refresh: 0, paint: rainbowTex },
-  lava: { mode: 2, v50: 5, dir: 1, refresh: 22, paint: lavaTex },
-  forest: { mode: 2, v50: 5, dir: 0, refresh: 26, paint: forestTex },
-  stars: { mode: 6, v50: 0, dir: 0, refresh: 30, paint: starsTex },
+  fire: { mode: 2, v50: 7, paint: fireTex },
+  ocean: { mode: 2, v50: 5.5, paint: oceanTex },
+  aurora: { mode: 2, v50: 5, paint: auroraTex },
+  rainbow: { mode: 2, v50: 6, paint: rainbowTex },
+  lava: { mode: 2, v50: 5, paint: lavaTex },
+  forest: { mode: 2, v50: 5, paint: forestTex },
+  stars: { mode: 6, v50: 0, paint: starsTex },
 };
 export const isFlow = id => Object.prototype.hasOwnProperty.call(FLOW, id);
 /** Seconds the epoch cross-fade takes (sent as FLOW_FADE_STEPS repaints). */
 export const FLOW_FADE_S = 2.4, FLOW_FADE_STEPS = 6;
+/** Repaint period (s) for a flow scene: p.change, 0 = never (rainbow). */
+export const flowPeriod = (id, p) => (id === 'rainbow' ? 0 : Math.max(FLOW_FADE_S + 1, +(p?.change) || 20));
 
 /** Bar parameters for a flow scene at a speed-slider value: { mode, speed byte, dir, v LEDs/s }. */
-export function flowStep(id, speed = 50) {
-  const f = FLOW[id];
-  if (f.mode !== 2) return { mode: f.mode, speed: 30, dir: f.dir, v: 0 };
+export function flowStep(id, speed = 50, p = resolveParams(id)) {
+  const f = FLOW[id], dir = p?.dir ? 1 : 0;
+  if (f.mode !== 2) return { mode: f.mode, speed: Math.round(5 + 0.75 * (p?.twinkle ?? 40)), dir: 0, v: 0 };
   const want = f.v50 * speedK(speed);
   let best = 1, err = Infinity;
   for (let b = 1; b <= 100; b++) { const e = Math.abs(Math.log(runSpeed(b) / want)); if (e < err) { err = e; best = b; } }
-  return { mode: 2, speed: best, dir: f.dir, v: runSpeed(best) };
+  return { mode: 2, speed: best, dir, v: runSpeed(best) };
 }
 
 /**
  * Texture for epoch position x (real): integer x = that epoch's texture; the fractional part
- * cross-fades to the next one only during the last FLOW_FADE part of the slot.
+ * cross-fades to the next one. p = resolved scene params.
  */
-export function flowTexture(id, x, { n = 73, seed = liveSeed(id) } = {}, out = new Float32Array(n * 3)) {
+export function flowTexture(id, x, { n = 73, seed = liveSeed(id), p = resolveParams(id) } = {}, out = new Float32Array(n * 3)) {
   const f = FLOW[id], e = Math.floor(x), a = new Float32Array(n * 3);
   out.fill(0);
-  f.paint(seed >>> 0, n, e, out);
+  f.paint(seed >>> 0, n, e, out, p);
   const w = x - e;
   if (w > 0) {
-    f.paint(seed >>> 0, n, e + 1, a);
+    f.paint(seed >>> 0, n, e + 1, a, p);
     for (let o = 0; o < out.length; o++) out[o] = lerp(out[o], a[o], smooth(w));
   }
-  // same 1-2-1 blur as streamed scenes (around the ring), then clamp
-  for (let c = 0; c < 3; c++) {
-    const first = out[c], lastV = out[(n - 1) * 3 + c];
-    let prev = lastV;
-    for (let i = 0; i < n; i++) {
-      const o = i * 3 + c, cur = out[o], next = i < n - 1 ? out[o + 3] : first;
-      out[o] = (prev + 2 * cur + next) / 4;
-      prev = cur;
+  // same 1-2-1 blur as streamed scenes (around the ring; not for single-LED stars), then contrast
+  if (f.mode === 2) {
+    for (let c = 0; c < 3; c++) {
+      const first = out[c], lastV = out[(n - 1) * 3 + c];
+      let prev = lastV;
+      for (let i = 0; i < n; i++) {
+        const o = i * 3 + c, cur = out[o], next = i < n - 1 ? out[o + 3] : first;
+        out[o] = (prev + 2 * cur + next) / 4;
+        prev = cur;
+      }
     }
   }
   clampOut(out);
+  applyDepth(out, p?.depth);
   return out;
 }
 
-/** Epoch position at time t (s) for a flow with refresh period R: holds, then fades. */
-export function flowEpoch(id, t) {
-  const R = FLOW[id].refresh;
+/** Epoch position at time t (s) for a repaint period R: holds, then fades in steps. */
+export function flowEpoch(id, t, p) {
+  const R = flowPeriod(id, p);
   if (!R) return 0;
   const k = Math.floor(t / R), into = t - k * R, fade = R - FLOW_FADE_S;
   return k + (into > fade ? Math.round(((into - fade) / FLOW_FADE_S) * FLOW_FADE_STEPS) / FLOW_FADE_STEPS : 0);
@@ -867,12 +944,14 @@ const L = v => Math.cbrt(v > 0 ? v : 0), unL = l => l * l * l;
  * (they are about how the bar shows change, independent of the speed slider).
  */
 export function createLiveStream(id, opts = {}) {
+  opts = { ...opts, p: opts.p || resolveParams(id) };   // p is read live: mutate it to change settings
   if (isFlow(id)) return createFlowPreview(id, opts);
-  const n = opts.n ?? 73, gen = createLive(id, opts), cfg = POST[id] || POST.fire;
+  const n = opts.n ?? 73, gen = createLive(id, opts), cfg = POST[id] || POST.fire, p = opts.p;
   const raw = new Float32Array(n * 3), sm = new Float32Array(n * 3), lit = new Uint8Array(n * 3);
   let last = NaN;
   return (tReal, tScene, out) => {
     gen(tScene, raw);
+    applyDepth(raw, p.depth);
     if (cfg.blur) {
       for (let c = 0; c < 3; c++) {
         let prev = raw[c];
@@ -929,17 +1008,20 @@ export function quantize(frame, b, out, prev = null) {
  * running speed (tScene already carries the speed slider), twinkly blanking for mode 6.
  */
 function createFlowPreview(id, opts = {}) {
-  const n = opts.n ?? 73, f = FLOW[id], seed = opts.seed ?? liveSeed(id), tex = new Float32Array(n * 3);
-  const v = f.mode === 2 ? runSpeed(flowStep(id, 50).speed) : 0;
-  let lastX = NaN;
+  const n = opts.n ?? 73, f = FLOW[id], seed = opts.seed ?? liveSeed(id), tex = new Float32Array(n * 3), p = opts.p;
+  const v = f.mode === 2 ? runSpeed(flowStep(id, 50, p).speed) : 0;
+  let lastX = NaN, lastP = '';
   return (tReal, tScene, out) => {
-    const x = flowEpoch(id, tScene);
-    if (x !== lastX) { flowTexture(id, x, { n, seed }, tex); lastX = x; }
-    if (f.mode === 2) flowRotate(tex, Math.floor(v * tScene), f.dir, n, out);
+    const x = flowEpoch(id, tScene, p), key = JSON.stringify(p);
+    if (x !== lastX || key !== lastP) { flowTexture(id, x, { n, seed, p }, tex); lastX = x; lastP = key; }
+    if (f.mode === 2) flowRotate(tex, Math.floor(v * tScene), p.dir ? 1 : 0, n, out);
     else {
       out.set(tex);
-      const tick = Math.floor(tScene / 0.9);
+      const tick = Math.floor(tScene / zoneTickS(flowStep(id, 50, p).speed));
       for (let i = 0; i < n; i++) if (rand(seed, tick * 131 + i, 77) < 0.15) out[i * 3] = out[i * 3 + 1] = out[i * 3 + 2] = 0;
     }
   };
 }
+
+/** Twinkly blanking tick in seconds for a 59 speed byte (catalog.zoneTick, inlined to avoid data deps). */
+const zoneTickS = speed => (3.4 + (2.6 - 3.4) * Math.min(1, Math.max(0, (speed - 30) / 50))) / runSpeed(speed);

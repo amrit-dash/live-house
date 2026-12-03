@@ -20,6 +20,7 @@
 import { TRANSITION, zonesForBar } from './protocol.js';
 import { effectModel, musicModel, settledModel, zonesModel, mulberry32 } from './models.js';
 import { DAY_KEYS, dayColor, hasLive, isFlow, createLiveStream, sceneClock } from './live.js';
+import { resolveParams } from './sceneparams.js';
 
 export { DAY_KEYS, dayColor };
 
@@ -512,8 +513,8 @@ function stepModel(s, e, n, speed, c) {
 export const LIVE_PREVIEW_FPS = 16;
 
 /** Live style preview: the exact generator, smoothing and clock the streamer uses. */
-function livePreview(id, n, speed, audio) {
-  const gen = createLiveStream(id, { n, audio });
+function livePreview(id, n, speed, audio, params) {
+  const gen = createLiveStream(id, { n, audio, p: resolveParams(id, params) });
   const frame = new Float32Array(n * 3);
   let last = NaN;
   return (t, out) => {
@@ -524,8 +525,8 @@ function livePreview(id, n, speed, audio) {
 }
 
 /** (t seconds, out Float32Array(n*3)) → void, linear 0..1 at full brightness. Deterministic. */
-export function scenePreview(id, { n = 73, speed = 50, style, audio = null } = {}) {
-  if (isLiveStyle(id, style)) return livePreview(id, n, speed, audio);
+export function scenePreview(id, { n = 73, speed = 50, style, audio = null, params = null } = {}) {
+  if (isLiveStyle(id, style)) return livePreview(id, n, speed, audio, params);
   const base = defById(id) || DEFS[0];
   const def = { ...base, steps: stepsFor(base, style) };
   const rnd = mulberry32(strHash(def.id));

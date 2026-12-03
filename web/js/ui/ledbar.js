@@ -14,7 +14,8 @@ import { BarRenderer, drawThumb } from '../core/render.js';
 import { makeSource } from '../drivers/zengge/preview.js';
 import { EFFECTS, FAMILIES, MUSIC, SETTLED, DIY_MODES, ZONE_MOTIONS, zoneMotion, musicColours, catalogEvents } from '../drivers/zengge/catalog.js';
 import { IC_RGB, IC_RGBW, ORDER_RGB, ORDER_RGBW, STRIP_LIMITS } from '../drivers/zengge/protocol.js';
-import { SCENES } from '../drivers/zengge/scenes.js';
+import { SCENES, isLiveStyle } from '../drivers/zengge/scenes.js';
+import { SCENE_PARAMS, resolveParams, defaultParams, diffParams } from '../drivers/zengge/sceneparams.js';
 import { audio } from '../core/audio.js';
 import { store, save, modeKey, isFavourite, toggleFavourite, addScene, removeScene, exportShare, rooms, DEFAULT_ROOM } from '../core/store.js';
 import { describeMode, applyFavourite } from './home.js';
@@ -99,7 +100,11 @@ export function render({ record, driver, ctx }) {
     if (m.kind === 'colour') put('colour', clone(m));
     if (m.kind === 'effect') put('effect', clone(m));
     if (m.kind === 'music') put('music', { display: 'strip', ...clone(m) });
-    if (m.kind === 'scene') { draft.sceneSpeed = m.speed ?? draft.sceneSpeed; if (m.style) draft.sceneStyles = { ...(draft.sceneStyles || {}), [m.id]: m.style }; }
+    if (m.kind === 'scene') {
+      draft.sceneSpeed = m.speed ?? draft.sceneSpeed;
+      if (m.style) draft.sceneStyles = { ...(draft.sceneStyles || {}), [m.id]: m.style };
+      (draft.sceneParams ||= {})[m.id] = m.params ? clone(m.params) : {};
+    }
     if (m.kind === 'settled') put('settled', clone(m));
     if (m.kind === 'diy') put('diy', clone(m));
     if (m.kind === 'pixels') put('pixels', clone(m));
@@ -238,7 +243,7 @@ export function render({ record, driver, ctx }) {
 
   /* ----- now playing ----- */
   let nowShape = '', nowUpdaters = [], nowThumb = null;
-  const shapeOf = m => (m ? `${identity(m)}|${m.kind === 'pixels' ? m.transition : ''}|${m.kind === 'music' ? m.source + m.display : ''}` : 'none');
+  const shapeOf = m => (m ? `${identity(m)}|${m.kind === 'pixels' ? m.transition : ''}|${m.kind === 'music' ? m.source + m.display : ''}|${m.kind === 'scene' ? m.style || '' : ''}` : 'none');
   function paintNow(force = false) {
     const st = driver.state || {};
     const m = st.mode;
@@ -263,9 +268,12 @@ export function render({ record, driver, ctx }) {
     };
     const step = (label, fn) => h('button.btn.btn-small', { type: 'button', onclick: fn }, label);
     switch (m.kind) {
-      case 'scene':
+      case 'scene': {
         add(speedSlider(m.speed, v => { draft.sceneSpeed = v; apply({ ...current(), speed: v }); }));
+        const set = isLiveStyle(m.id, m.style) ? sceneSettings(m.id, { compact: true }) : null;
+        if (set) { add(set); nowUpdaters.push(() => set.set()); }
         break;
+      }
       case 'effect': {
         const go = d => {
           const list = EFFECTS.map(e => e.n);
@@ -474,9 +482,95 @@ export function render({ record, driver, ctx }) {
   const subHead = (title2, text = '', extra = null) => h('div.sub-head', h('div.sub-text', h('h3.sub-title', title2), text ? h('p.hint', text) : null), extra);
 
   /* ================= Scenes ================= */
+  /* ----- scene settings: controls rendered from the scene's schema (sceneparams.js) ----- */
+  draft.sceneParams ||= {};
+  const sceneParamsOf = id => {
+    const m = current();
+    return resolveParams(id, m?.kind === 'scene' && m.id === id ? m.params : draft.sceneParams[id]);
+  };
+  const settingsListeners = new Set();
+  const setSceneParams = (id, p, now = false) => {
+    const d = diffParams(id, p);
+    draft.sceneParams[id] = d; saveDraft();
+    const m = current();
+    if (m?.kind === 'scene' && m.id === id) {
+      const next = { ...m };
+      if (Object.keys(d).length) next.params = d; else delete next.params;
+      (now ? applyNow : apply)(next);
+    }
+    settingsListeners.forEach(f => f(id));
+  };
+  /**
+   * Controls for one scene. compact: the "main" controls, with everything else (colours too)
+   * behind "More settings". Returns an element with .set() to refresh from the current mode.
+   */
+  function sceneSettings(id, { compact = false } = {}) {
+    const schema = SCENE_PARAMS[id];
+    if (!schema) return null;
+    let p = sceneParamsOf(id);
+    const updaters = [];
+    const change = (key, v, now = false) => { p = { ...p, [key]: v }; setSceneParams(id, p, now); };
+    const fmt = c => v => (c.unit ? `${v} ${c.unit}` : String(v));
+    const control = c => {
+      if (c.kind === 'slider') {
+        const s = slider({ label: c.label, min: c.min, max: c.max, step: c.step || 1, value: p[c.key], format: fmt(c), onInput: v => change(c.key, v) });
+        if (c.hint) s.title = c.hint;
+        updaters.push(pp => s.set(pp[c.key]));
+        return s;
+      }
+      if (c.kind === 'segmented') {
+        const sg = segmented(c.options, p[c.key], v => change(c.key, v, true), { label: c.label, cls: 'seg-wrap' });
+        updaters.push(pp => sg.set(pp[c.key]));
+        return h('div.param-field', h('span.slider-label', c.label), sg);
+      }
+      const t = toggle({ label: c.label, checked: p[c.key], hint: c.hint, onChange: v => change(c.key, v, true) });
+      const box = t.querySelector('input');
+      updaters.push(pp => { box.checked = !!pp[c.key]; });
+      return t;
+    };
+    let palette = null;
+    if (schema.colors) {
+      const row = h('div.palette-row');
+      let shown = '';
+      const paint = () => {
+        shown = JSON.stringify(p.colors);
+        const cols = p.colors;
+        row.replaceChildren(...[
+          ...cols.map((c, k) => colourButton({
+            label: schema.paletteLabels?.[k] || `Colour ${k + 1}`, value: c, allowDim: true,
+            onChange: (rgb, done) => {
+              const next = p.colors.map(x => [...x]); next[k] = rgb;
+              change('colors', next, done); shown = JSON.stringify(p.colors);
+            },
+          })),
+          cols.length < 5 ? h('button.btn.btn-small', { type: 'button', onclick: () => { change('colors', [...p.colors.map(x => [...x]), [...p.colors[p.colors.length - 1]]], true); paint(); } }, 'Add colour') : null,
+          cols.length > 2 ? h('button.btn.btn-small', { type: 'button', onclick: () => { change('colors', p.colors.slice(0, -1).map(x => [...x]), true); paint(); } }, 'Remove last') : null,
+          h('button.btn.btn-small', { type: 'button', onclick: () => { change('colors', defaultParams(id).colors, true); paint(); } }, 'Reset colours'),
+        ].filter(Boolean));
+      };
+      paint();
+      updaters.push(pp => { if (JSON.stringify(pp.colors) !== shown) paint(); });
+      palette = h('div.param-field.param-palette', h('span.slider-label', 'Colours'), row);
+    }
+    const main = schema.controls.filter(c => c.main), rest = schema.controls.filter(c => !c.main);
+    const reset = h('button.link-btn', { type: 'button', onclick: () => { p = defaultParams(id); setSceneParams(id, p, true); updaters.forEach(f => f(p)); } }, 'Reset all settings');
+    let el;
+    if (compact) {
+      const more = h('details.param-more', h('summary', 'More settings'),
+        h('div.param-grid', ...[palette, ...rest.map(control)].filter(Boolean)), reset);
+      el = h('div.scene-settings', h('div.param-grid', ...main.map(control)), more);
+    } else {
+      el = h('div.scene-settings', ...[palette, h('div.param-grid', ...main.map(control), ...rest.map(control)), reset].filter(Boolean));
+    }
+    el.set = () => { p = sceneParamsOf(id); updaters.forEach(f => f(p)); };
+    return el;
+  }
+
   function scenesPanel() {
     const cards = [];
     const thumbs = thumbSet();
+    const onParams = throttle(() => thumbs.reset(), 300);
+    settingsListeners.add(onParams);
     const speed = slider({
       label: 'Scene speed', min: 1, max: 100, value: draft.sceneSpeed,
       onInput: v => {
@@ -487,7 +581,10 @@ export function render({ record, driver, ctx }) {
     // A scene is one continuous look; themes with alternatives offer styles to pick (never auto-switched).
     const styleRow = h('div.style-row', { attrs: { role: 'group', 'aria-label': 'Scene style' } });
     const styleNote = h('p.hint.style-note');
-    const sceneMode = id => ({ kind: 'scene', id, speed: draft.sceneSpeed, style: draft.sceneStyles?.[id] });
+    const sceneMode = id => {
+      const pr = draft.sceneParams?.[id];
+      return { kind: 'scene', id, speed: draft.sceneSpeed, style: draft.sceneStyles?.[id], ...(pr && Object.keys(pr).length ? { params: pr } : {}) };
+    };
     const paintStyles = m => {
       const def = m?.kind === 'scene' ? SCENES.find(s => s.id === m.id) : null;
       const styles = def?.styles || [];
@@ -501,7 +598,17 @@ export function render({ record, driver, ctx }) {
       })) : []));
       styleNote.textContent = cur?.note || '';
     };
-    const speedWrap = h('div.control-bar', styleRow, styleNote, speed);
+    const settingsHost = h('div.scene-settings-host');
+    let settingsFor = '';
+    const paintSettings = m => {
+      const want = m?.kind === 'scene' && isLiveStyle(m.id, m.style) && SCENE_PARAMS[m.id] ? m.id : '';
+      if (want !== settingsFor) {
+        settingsFor = want;
+        settingsHost.replaceChildren(...(want ? [h('h3.sub-title', `${SCENES.find(s => s.id === want)?.name || 'Scene'} settings`), sceneSettings(want)] : []));
+      } else if (want) settingsHost.lastChild?.set?.();
+      settingsHost.hidden = !want;
+    };
+    const speedWrap = h('div.control-bar', styleRow, styleNote, speed, settingsHost);
     const card = (mode, name, blurb, { swatch = null, menu = null } = {}) => {
       const cv = h('canvas.tile-thumb.scene-thumb', { attrs: { 'aria-hidden': 'true' } });
       const st = starButton(mode, name);
@@ -543,6 +650,7 @@ export function render({ record, driver, ctx }) {
       speedWrap.hidden = m?.kind !== 'scene';
       if (m?.kind === 'scene') speed.set(m.speed ?? draft.sceneSpeed);
       paintStyles(m);
+      paintSettings(m);
       for (const c of cards) {
         const mm = c.mode();
         c.el.dataset.active = String(!!m && (m.kind === 'scene' ? mm.kind === 'scene' && mm.id === m.id : modeKey(m) === modeKey(mm)));
@@ -559,7 +667,7 @@ export function render({ record, driver, ctx }) {
           saved.length ? savedGrid : empty('brush', 'No saved scenes yet', 'Paint the LEDs or build a programme in Custom, then tap “Save as scene”.',
             h('button.btn', { type: 'button', onclick: () => setTab('custom') }, 'Open Custom')))),
       sync,
-      destroy: thumbs.destroy,
+      destroy: () => { settingsListeners.delete(onParams); thumbs.destroy(); },
     };
   }
 

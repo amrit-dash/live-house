@@ -4,7 +4,8 @@
 import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine, isLiveStyle } from './scenes.js';
-import { createLiveStream, quantize, sceneClock, isFlow, flowStep, flowTexture, flowRotate, FLOW, FLOW_FADE_S, FLOW_FADE_STEPS } from './live.js';
+import { createLiveStream, quantize, sceneClock, isFlow, flowStep, flowTexture, flowRotate, flowPeriod, FLOW, FLOW_FADE_S, FLOW_FADE_STEPS } from './live.js';
+import { resolveParams, assignParams } from './sceneparams.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
 import { buildTimersPacket, parseTimers, sameSlots } from './timers.js';
 
@@ -327,7 +328,11 @@ export class ZenggeBar extends EventTarget {
       this.#engine.stop();
       const s = this.#stream;
       if (s && !s.stopped && s.id === m.id && s.n === this.pixels) {
-        const changed = s.speed !== (m.speed ?? 50) || s.b !== b;
+        // Same scene: speed, brightness and settings change in place (the generator reads s.p
+        // every frame; a flow scene repaints at the bar's current scroll position) - no restart.
+        const pKey = JSON.stringify(m.params || {});
+        const changed = s.speed !== (m.speed ?? 50) || s.b !== b || s.pKey !== pKey;
+        if (s.pKey !== pKey) { assignParams(s.p, m.id, m.params); s.pKey = pKey; }
         s.speed = m.speed ?? 50; s.b = b;
         if (s.flow && changed) this.#flowSend(s);
       } else this.#startStream(m, b);
@@ -453,8 +458,9 @@ export class ZenggeBar extends EventTarget {
     if (!this.connected) return;
     if (isFlow(m.id)) { this.#startFlow(m, b); return; }
     const n = this.pixels;
+    const pp = resolveParams(m.id, m.params);
     const s = {
-      id: m.id, speed: m.speed ?? 50, b, n, src: createLiveStream(m.id, { n, audio }), buf: new Float32Array(n * 3),
+      id: m.id, speed: m.speed ?? 50, b, n, p: pp, pKey: JSON.stringify(m.params || {}), src: createLiveStream(m.id, { n, audio, p: pp }), buf: new Float32Array(n * 3),
       bytes: new Uint8Array(n * 3), prev: null, inFlight: false,
       frames: 0, skipped: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false,
     };
@@ -509,24 +515,26 @@ export class ZenggeBar extends EventTarget {
   #startFlow(m, b) {
     const n = this.pixels;
     const s = {
-      id: m.id, flow: FLOW[m.id], speed: m.speed ?? 50, b, n, epoch: 0, pos: 0, sentAt: 0, v: 0,
+      id: m.id, flow: FLOW[m.id], speed: m.speed ?? 50, b, n, epoch: 0, pos: 0, sentAt: 0, v: 0, dir: 0,
+      p: resolveParams(m.id, m.params), pKey: JSON.stringify(m.params || {}),
       tex: new Float32Array(n * 3), rot: new Float32Array(n * 3), bytes: new Uint8Array(n * 3),
       frames: 0, skipped: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false, timer: null,
     };
     this.#stream = s;
-    const st = flowStep(m.id, s.speed);
-    this.#log('info', `live ${m.id}: on-bar flow (mode ${st.mode}, speed ${st.speed} = ${st.v.toFixed(1)} LEDs/s, refresh ${s.flow.refresh || 'never'} s)`);
+    const st = flowStep(m.id, s.speed, s.p);
+    this.#log('info', `live ${m.id}: on-bar flow (mode ${st.mode}, speed ${st.speed} = ${st.v.toFixed(1)} LEDs/s, new variation every ${flowPeriod(m.id, s.p) || 'never'} s)`);
     this.#flowSend(s);
-    if (s.flow.refresh) this.#flowLoop(s);
+    this.#flowLoop(s);
   }
 
   #flowSend(s) {
     if (s.stopped || !this.connected) return;
-    const now = nowMs(), st = flowStep(s.id, s.speed), n = s.n;
-    if (s.sentAt) s.pos = Math.round(s.pos + s.v * (now - s.sentAt) / 1000) % n;   // where the bar's scroll is now
-    s.sentAt = now; s.v = st.v;
-    flowTexture(s.id, s.epoch, { n }, s.tex);
-    flowRotate(s.tex, st.mode === TRANSITION.RUNNING ? s.pos : 0, st.dir, n, s.rot);
+    const now = nowMs(), st = flowStep(s.id, s.speed, s.p), n = s.n;
+    // Where the bar's scroll is now, in texture coordinates (position counts toward LED N).
+    if (s.sentAt) s.pos = Math.round(s.pos + (s.dir ? -1 : 1) * s.v * (now - s.sentAt) / 1000) % n;
+    s.sentAt = now; s.v = st.v; s.dir = st.dir;
+    flowTexture(s.id, s.epoch, { n, p: s.p }, s.tex);
+    flowRotate(s.tex, st.mode === TRANSITION.RUNNING ? s.pos : 0, 0, n, s.rot);
     quantize(s.rot, s.b, s.bytes, null);
     const colors = new Array(n);
     for (let i = 0; i < n; i++) colors[i] = [s.bytes[i * 3], s.bytes[i * 3 + 1], s.bytes[i * 3 + 2]];
@@ -537,9 +545,16 @@ export class ZenggeBar extends EventTarget {
   }
 
   async #flowLoop(s) {
-    const R = s.flow.refresh * 1000, step = (FLOW_FADE_S * 1000) / FLOW_FADE_STEPS;
+    const step = (FLOW_FADE_S * 1000) / FLOW_FADE_STEPS;
     while (!s.stopped && this.#link.connected) {
-      await sleep(R - FLOW_FADE_S * 1000);
+      // re-read every cycle: the "change every" setting can be edited while it runs
+      let waited = 0;
+      for (;;) {
+        const R = flowPeriod(s.id, s.p) * 1000;
+        if (s.stopped || (R && waited >= R - FLOW_FADE_S * 1000)) break;
+        await sleep(500); waited += 500;
+      }
+      if (s.stopped) break;
       const base = Math.floor(s.epoch);
       for (let k = 1; k <= FLOW_FADE_STEPS && !s.stopped; k++) {
         s.epoch = base + k / FLOW_FADE_STEPS;

@@ -19,6 +19,10 @@ const changed = () => app.dispatchEvent(new Event('change'));
 // so we persist the store on its state/status events.
 const instances = new Map();   // id -> driver
 globalThis.__lhDrivers = instances;   // debugging hook (Mac app eval, devtools): driver per device id
+/** Before the app goes away: let each device hand over to its own "app closed" settings
+ * (the Mac app awaits this on quit; browsers get a best-effort try on pagehide). */
+globalThis.__lhBeforeClose = () => Promise.all([...instances.values()].map(d => d.prepareForClose?.().catch(() => false)));
+addEventListener('pagehide', () => { globalThis.__lhBeforeClose(); });
 const busy = new Set();        // ids whose last connect failed because someone else holds the bar
 const lastReason = new Map();  // id -> last disconnect/failure reason from the driver
 

@@ -96,6 +96,9 @@ function stateFromBar(s) {
   return out;
 }
 
+/** Default 'app closed' sensitivity as a share of the open one (user can set it exactly). */
+const CLOSED_SENS_FACTOR = 0.5;
+
 export class ZenggeBar extends EventTarget {
   static type = 'zengge-bar';
   static label = 'LED bar';
@@ -198,9 +201,30 @@ export class ZenggeBar extends EventTarget {
     return this.#link.connected;
   }
 
-  disconnect() {
+  async disconnect() {
+    await this.prepareForClose().catch(() => {});
     this.#stopDynamic();
     this.#link.disconnect();
+  }
+
+  // Bar-mic music reacts far harder with nothing connected (measured: calm while any central
+  // holds a connection, wild once it drops), so a sensitivity tuned with the app open is too
+  // high once it closes. Just before letting go, hand the bar the "app closed" sensitivity; the
+  // next connect finds it differs and puts the open value back.
+  get closedSensitivity() {
+    const set = this.record.settings?.closedSensitivity;
+    return set ?? Math.max(1, Math.round((this.state.mode?.sensitivity ?? 100) * CLOSED_SENS_FACTOR));
+  }
+
+  async prepareForClose() {
+    const m = this.state.mode;
+    if (!this.connected || !this.state.on || m?.kind !== 'music' || m.source !== 'bar') return false;
+    const sens = this.closedSensitivity;
+    if (sens === (m.sensitivity ?? 100)) return false;
+    await this.#send(this.#musicPayload({ ...m, sensitivity: sens }, this.state.brightness));
+    this.#sent = null;
+    this.#log('info', `app closing: bar keeps music at sensitivity ${sens}`);
+    return true;
   }
 
   #onLinkStatus({ state, reason }) {

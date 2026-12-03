@@ -68,7 +68,7 @@ export function render({ record, driver, ctx }) {
   const draft = store.ui.drafts[record.id] = Object.assign({
     colour: { kind: 'colour', h: 32, s: 45 },
     effect: { kind: 'effect', n: 1, speed: 50 },
-    music: { kind: 'music', source: 'bar', display: 'strip', pattern: 1, fg: [255, 0, 255], bg: [255, 0, 255], sensitivity: 100 },
+    music: { kind: 'music', source: 'bar', display: 'strip', pattern: 1, fg: [255, 0, 255], bg: [255, 0, 255], sensitivity: 10 },
     settled: { kind: 'settled', mode: 2, fg: [255, 60, 0], bg: [0, 0, 60], speed: 50, dir: 0 },
     diy: { kind: 'diy', steps: [newStep()] },
     favSpeed: 50,
@@ -913,7 +913,7 @@ export function render({ record, driver, ctx }) {
   function musicPanel() {
     const m = draft.music;
     m.display = m.display === 'screen' ? 'screen' : 'strip';
-    m.sensitivity ??= 100;
+    m.sensitivity ??= m.source === 'app' ? 100 : 10;
     if (m.display === 'strip') m.bg = [...m.fg];
     let lastPattern = m.pattern === 'auto' ? 1 : m.pattern;
     const body = h('div.stack-lg');
@@ -981,6 +981,7 @@ export function render({ record, driver, ctx }) {
             h('div.field-wrap', h('span.field-label', 'Pattern set'), setSeg)),
           m.source === 'app' ? h('div.mic-row', micChip('app'), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('div.mic-row', micChip('preview'), h('p.hint', 'The bar listens with its own microphone. Tap to let this device’s mic drive the preview so it moves with the room. It only affects the preview, and it’s off by default because macOS turns down other audio on this Mac while an app uses the mic.')),
           h('div.music-grid', sens, auto),
+          m.source === 'app' ? null : h('p.hint', 'Keep this low (about 5–15). With no phone or computer connected, the bar’s own mic picks up much more, so a value that looks right while connected makes it flicker on its own after you close the app.'),
           colourBox,
           h('div.btn-row', h('button.btn.btn-primary', { type: 'button', onclick: () => applyNow(m) }, icon('play', { size: 16 }), playing ? 'Restart music mode' : 'Start music mode'))),
         h('section.stack',

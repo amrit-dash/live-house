@@ -506,7 +506,7 @@ export class ZenggeBar extends EventTarget {
     const uniform = isUniform(s.bytes, s.n);
     const fadeT = Math.max(1, Math.round(0.25 * 1000 / liveFps(this.#link, this.record.settings)));
     const payload = uniform
-      ? [0x36, 0xd1, s.bytes[0], s.bytes[1], s.bytes[2], 0x00, fadeT >> 8, fadeT & 0xff]
+      ? cmd.fadeColour([s.bytes[0], s.bytes[1], s.bytes[2]], fadeT)
       : cmd.zones(zonesForBar(colors, TRANSITION.STATIC), TRANSITION.STATIC, 0, 0);
     if (uniform !== s.uniform) { s.uniform = uniform; this.#log('info', `live ${s.id}: ${uniform ? 'whole-bar colour, on-bar fades (36)' : 'per-LED frames (59)'}`); }
     this.#link.sendLatest('frame', payload).then(

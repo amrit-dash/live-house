@@ -78,21 +78,69 @@ export const EFFECT_BY_N = Object.fromEntries(EFFECTS.map(e => [e.n, e]));
 export const effectName = n => `#${n} · ${EFFECT_BY_N[n]?.label ?? 'Effect'}`;
 
 // ---------- music patterns ----------
-// Hints are low-confidence (earlier recordings). `kind` drives the approximate preview.
-const BAR_HINTS = {
-  7: ['Volume bar with peak dot', 'bars-far'], 8: ['Volume bar with peak dot', 'bars-far'], 9: ['Volume bar with peak dot', 'bars-far'],
-  10: ['Volume bar with peak dot', 'bars'], 11: ['Volume bar with peak dot', 'bars'], 12: ['Volume bar with peak dot', 'bars'],
-};
-const APP_HINTS = {
-  4: ['Sparkles', 'sparkle'], 5: ['Sparkles', 'sparkle'],
-  6: ['Volume bar', 'bars'], 8: ['Volume bar', 'bars'], 9: ['Volume bar', 'bars'], 10: ['Volume bar', 'bars'],
-  13: ['Beat bursts', 'burst'], 16: ['Colour streaks', 'streak'],
-};
-const patterns = hints => Array.from({ length: 16 }, (_, i) => {
-  const pattern = i + 1, [hint, kind] = hints[pattern] || ['', 'pulse'];
-  return { pattern, label: `Pattern ${pattern}`, hint, kind };
-});
-export const MUSIC = { bar: patterns(BAR_HINTS), app: patterns(APP_HINTS) };
+// From the ZENGGE app's music screen (tf/s + banner art). Light bar (0x26): 16 patterns, only
+// 11, 14, 15 use the colour (the app sends it as fg and bg). Light screen (0x27): 10 looks x 3
+// variants (still, scrolling one way, the other); fg = peak dots, bg = columns (19-24, 28-30 only).
+// `kind` drives the preview in preview.js.
+const STRIP = [
+  ['Rainbow bar', 'rainbow'], ['Solid red', 'red'], ['Purple to orange', 'sunset'], ['Rainbow dashes', 'dashes'],
+  ['Warm & white dashes', 'warmdash'], ['Red & yellow blocks', 'ry'], ['Red, white & blue', 'rwb'], ['Yellow & blue blocks', 'yb'],
+  ['Yellow & green blocks', 'yg'], ['Soft RGBY segments', 'rgby'], ['Colour dashes', 'cdash'], ['Red-yellow-white mirror', 'ryw'],
+  ['Blue-magenta-red mirror', 'bmr'], ['Colour pulse lines', 'cpulse'], ['Dense colour pulses', 'cpulse2'], ['Rainbow pulse lines', 'rpulse'],
+].map(([label, kind], i) => ({ pattern: i + 1, label, kind, colour: [11, 14, 15].includes(i + 1) }));
+
+const LOOKS = [
+  ['Rainbow bars', 'rising', 'vrainbow'], ['Rainbow bars', 'hanging', 'vrainbow'],
+  ['Fire bars', 'rising', 'fire'], ['Fire bars', 'hanging', 'fire'],
+  ['Spectrum bars', 'rising', 'hrainbow'], ['Spectrum bars', 'hanging', 'hrainbow'],
+  ['Colour bars', 'rising', 'column'], ['Colour bars', 'hanging', 'column'],
+  ['Mirrored rainbow', 'centre', 'vrainbow'], ['Mirrored colour', 'centre', 'column'],
+];
+const VARIANTS = [['', 0], [' ←', -1], [' →', 1]];
+const SCREEN = LOOKS.flatMap(([look, where, palette], li) => VARIANTS.map(([arrow, scroll], vi) => ({
+  pattern: li * 3 + vi + 1,
+  label: `${look} · ${where}${arrow}`,
+  kind: 'screen', palette, scroll, hang: where === 'hanging', mirror: where === 'centre',
+  column: palette === 'column', peak: true,
+})));
+export const MUSIC = { strip: STRIP, screen: SCREEN, bar: STRIP, app: STRIP };
+/** Does this pattern use fg / bg? 'auto' cycles everything, so show both pickers. */
+export function musicColours(display, pattern) {
+  if (pattern === 'auto') return display === 'screen' ? { fg: true, bg: true } : { fg: true, bg: false };
+  if (display === 'screen') return { fg: true, bg: !!SCREEN[pattern - 1]?.column };
+  return { fg: !!STRIP[pattern - 1]?.colour, bg: false };
+}
+export const musicName = (display, pattern) => pattern === 'auto' ? 'Auto-cycle' : (MUSIC[display === 'screen' ? 'screen' : 'strip'][pattern - 1]?.label ?? `Pattern ${pattern}`);
+
+// ---------- two-colour ("Fixed" / settled, 0x41) modes ----------
+// Behaviour from the app's 16-LED preview simulators (settled_modes). bg/dir/speed = what the app enables.
+export const SETTLED = [
+  { mode: 1, label: 'Solid', desc: 'The whole bar in the foreground colour.', bg: false, dir: false, speed: false },
+  { mode: 2, label: 'Stacking', desc: 'Dots run along and pile up at the end.', bg: true, dir: true, speed: true },
+  { mode: 3, label: 'Twin chase', desc: 'Two dots chase across the background.', bg: true, dir: true, speed: true },
+  { mode: 4, label: 'Comet', desc: 'A comet with a fading tail wraps around.', bg: true, dir: true, speed: true },
+  { mode: 5, label: 'Sweeping block', desc: 'A block of 8 LEDs sweeps across.', bg: true, dir: true, speed: true },
+  { mode: 6, label: 'Edged block', desc: 'A block with coloured edges and background centre runs on black.', bg: true, dir: true, speed: true },
+  { mode: 7, label: 'Breathing', desc: 'The foreground colour breathes in and out.', bg: false, dir: false, speed: true },
+  { mode: 8, label: 'Flash', desc: 'The whole bar flips between the two colours.', bg: true, dir: false, speed: true },
+  { mode: 9, label: 'Theatre chase', desc: 'Every fourth LED lit, marching along.', bg: true, dir: true, speed: true },
+  { mode: 10, label: 'Glow', desc: 'A soft glow fading both ways moves along.', bg: true, dir: true, speed: true },
+];
+
+// ---------- DIY programme step modes (0x51) ----------
+// Mode n = n-th preview in the app's step editor. fg/bg/dir = which controls the app shows.
+const FG = new Set([1, 2, 3, 4, 5, 6, 7, 14, 17, 18, 19, 25, 31, 32]);
+const BG = new Set([1, 2, 3, 4, 5, 6, 17, 18, 19, 25, 31, 32, 33, 34]);
+const NODIR = new Set([4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 23, 26, 30]);
+export const DIY_MODES = [
+  'Two-colour blocks scroll', 'Bordered block runs', 'Dots chase (1 in 4)', 'Fill and unfill, both ends', 'Bouncing dot',
+  'Alternating flash', 'Breathing colour', 'Breathing RGB', 'Smooth six-colour fade', 'RGB jump', 'Seven-colour breathing',
+  'Smooth seven-colour fade', 'Seven-colour jump', 'Colour strobe', 'RGB strobe', 'Seven-colour strobe', 'Comet with tail',
+  'Soft glow pulse runs', 'Dot runs, stacks up', 'Flowing rainbow', 'Seven-colour comets', 'Seven-colour blocks scroll',
+  'Seven-colour wipe', 'Colour dot stacks', 'Gradient wave rolls', 'Seven-colour ends and middle', 'Rainbow flows to centre',
+  'Red-yellow-white flow', 'Colour blocks with gaps', 'Seven-colour in, out, clear', 'Twin dots run', 'Pairs chase',
+  'Seven-colour dots chase', 'Mode 34 (no preview)',
+].map((label, i) => ({ mode: i + 1, label, fg: FG.has(i + 1), bg: BG.has(i + 1), dir: !NODIR.has(i + 1) }));
 
 // ---------- measured timings (speed byte -> real motion) ----------
 export const RUN_LEDS_PER_S = [[1, 1.9], [25, 3.16], [50, 5.91], [75, 16.12], [100, 55.43]];

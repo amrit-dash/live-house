@@ -4,6 +4,7 @@ import { h, icon, slider, powerButton, toast, copyText, throttle } from './compo
 import { drawThumb } from '../core/render.js';
 import { makeSource } from '../drivers/zengge/preview.js';
 import { SCENES } from '../drivers/zengge/scenes.js';
+import { SETTLED, musicName } from '../drivers/zengge/catalog.js';
 import { audio } from '../core/audio.js';
 import { store, save, exportShare, readShareFromHash, modeKey, DEFAULT_ROOM } from '../core/store.js';
 
@@ -15,7 +16,13 @@ export function describeMode(mode) {
   switch (mode.kind) {
     case 'colour': return mode.s < 8 ? 'White' : 'Colour';
     case 'effect': return mode.n === 255 ? 'Effect · cycle all' : `Effect #${mode.n}`;
-    case 'music': return `Music · ${mode.source === 'app' ? 'phone mic' : 'bar mic'}${mode.display === 'screen' ? ' · screen set' : ''}`;
+    case 'music': return `Music · ${mode.source === 'app' ? 'phone mic' : 'bar mic'} · ${musicName(mode.display, mode.pattern)}`;
+    case 'settled': return `Two-colour · ${SETTLED[(mode.mode || 1) - 1]?.label ?? mode.mode}`;
+    case 'favcycle': return `Favourites playlist · ${mode.ids?.length ?? 0}`;
+    case 'diy': {
+      const saved = store.scenes.find(s => modeKey(s.mode) === modeKey(mode));
+      return saved ? saved.name : `Programme · ${mode.steps?.length ?? 0} steps`;
+    }
     case 'scene': return SCENES.find(s => s.id === mode.id)?.name || 'Scene';
     case 'pixels': {
       const saved = store.scenes.find(s => modeKey(s.mode) === modeKey(mode));

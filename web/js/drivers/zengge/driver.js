@@ -1,7 +1,7 @@
 // ZenggeBar: device driver for the ZENGGE LEDnetWF "Symphony" bar.
 // Holds the desired state ({ on, brightness, mode }) and keeps the bar in step with it:
 // latest-wins, at most one resend per 150 ms, power-on guard, scene engine, app-mic volume feed.
-import { cmd, LAYOUT } from './protocol.js';
+import { cmd, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine } from './scenes.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
@@ -14,6 +14,8 @@ const clone = o => (o == null ? o : JSON.parse(JSON.stringify(o)));
 const keyOf = m => JSON.stringify(m ?? null);
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
 const isAppMusic = m => m?.kind === 'music' && m.source === 'app';
+/** Fixed / DIY modes have no brightness byte: scale colours linearly (the app uses HSV value). */
+const scaleRgb = (c = [0, 0, 0], b) => c.map(v => (v > 0 ? Math.max(1, Math.round(v * b / 100)) : 0));
 
 function rgbToHsv([r, g, b]) {
   const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
@@ -33,13 +35,19 @@ function stateFromBar(s) {
   if (s.mode === 'effect') {
     out.mode = { kind: 'effect', n: s.effect, speed: clampInt(s.speed, 1, 100) };
     out.brightness = clampInt(s.brightness, 1, 100);
+  } else if (s.mode === 'settled') {
+    // Fixed mode: colours carry the brightness (HSV value), so report full-value colours.
+    const v = Math.max(1, ...s.fg, ...s.bg) / 255;
+    const up = c => c.map(x => Math.round(x / v));
+    out.mode = { kind: 'settled', mode: s.settled, fg: up(s.fg), bg: up(s.bg), speed: clampInt(s.speed, 1, 100), dir: 0 };
+    out.brightness = clampInt(v * 100, 1, 100);
   } else if (s.mode === 'static' && s.rgb) {
     const { h, s: sat, v } = rgbToHsv(s.rgb);
     out.mode = { kind: 'colour', h, s: sat };
     out.brightness = clampInt(v, 1, 100);
   } else if (s.mode === 'music') {
     // The 81 reply doesn't say which mic: assume the bar's own (no feed needed).
-    out.mode = { kind: 'music', source: 'bar', pattern: clampInt(s.effect, 1, 16), fg: s.fg || [255, 255, 255], bg: [0, 0, 0], sensitivity: 50 };
+    out.mode = { kind: 'music', source: 'bar', display: 'strip', pattern: s.effect === 0xff ? 'auto' : clampInt(s.effect, 1, 30), fg: s.fg || [255, 255, 255], bg: [0, 0, 0], sensitivity: 100 };
   }
   return out;
 }
@@ -47,7 +55,7 @@ function stateFromBar(s) {
 export class ZenggeBar extends EventTarget {
   static type = 'zengge-bar';
   static label = 'LED bar';
-  static capabilities = { power: true, brightness: true, colour: true, effects: true, scenes: true, music: true, pixels: true };
+  static capabilities = { power: true, brightness: true, colour: true, effects: true, scenes: true, music: true, pixels: true, settled: true, diy: true, favcycle: true, stripConfig: true, clock: true };
 
   /** Picker (user gesture). hint = { mac, name, company } from a share link. Returns { deviceId, name, hint }. */
   static async pair(hint) {
@@ -61,6 +69,8 @@ export class ZenggeBar extends EventTarget {
   state;
   barState = null;
   pixels = DEFAULT_PIXELS;
+  /** Last strip setup read from the bar (63 reply) or null. */
+  config = null;
   log = [];
   /** Volume packets sent since the feed last started (not logged one by one). */
   volumeSent = 0;
@@ -105,6 +115,7 @@ export class ZenggeBar extends EventTarget {
     this.#link.addEventListener('status', e => this.#onLinkStatus(e.detail));
     this.#link.addEventListener('state', e => this.#onBarState(e.detail));
     this.#link.addEventListener('config', e => {
+      this.config = e.detail;
       const px = e.detail?.pixels;
       if (px > 0 && px <= 2048 && px !== this.pixels) {
         this.pixels = px;
@@ -149,6 +160,7 @@ export class ZenggeBar extends EventTarget {
     this.status = state;
     if (state === 'connected') {
       this.#touch();
+      this.syncClock().catch(() => {});
       // Wait for the post-connect refresh (link emits 'state' before resolving open()).
       const seen = this.#barReplies;
       queueMicrotask(() => this.#afterConnect(seen));
@@ -291,7 +303,27 @@ export class ZenggeBar extends EventTarget {
       case 'colour': await this.#send(cmd.hsv(m.h, m.s, b)); break;
       case 'effect': await this.#send(cmd.effect(m.n, m.speed, b)); break;
       case 'music': await this.#send(this.#musicPayload(m, b)); break;
-      case 'pixels': await this.#send(cmd.zones(this.#scalePixels(m.colors, b), m.transition ?? 1, m.speed ?? 50), 'frame'); break;
+      case 'pixels': await this.#send(cmd.zones(this.#scalePixels(m.colors, b), m.transition ?? 1, m.speed ?? 50, m.dir ? 1 : 0), 'frame'); break;
+      case 'settled': {
+        const mode = clampInt(m.mode, 1, 10), usesBg = ![1, 7].includes(mode);
+        await this.#send(cmd.settled({
+          mode, fg: scaleRgb(m.fg, b), bg: usesBg ? scaleRgb(m.bg, b) : [0, 0, 0],
+          speed: mode === 1 ? 1 : (m.speed ?? 50), dir: m.dir ? 1 : 0,
+        }));
+        break;
+      }
+      case 'diy': {
+        const steps = (m.steps || []).slice(0, 32).map(st => ({ ...st, fg: scaleRgb(st.fg, b), bg: scaleRgb(st.bg, b) }));
+        if (!steps.length) { this.#log('err', 'DIY programme has no steps'); break; }
+        await this.#send(cmd.diy(steps), 'diy');
+        break;
+      }
+      case 'favcycle': {
+        const ids = (m.ids || []).filter(n => n >= 1 && n <= 100);
+        if (!ids.length) { this.#log('err', 'favourites playlist is empty'); break; }
+        await this.#send(cmd.favCycle(ids, m.speed ?? 50, b));
+        break;
+      }
       default: this.#log('err', `unknown mode kind ${m.kind}`);
     }
     this.#sent = target;
@@ -300,9 +332,10 @@ export class ZenggeBar extends EventTarget {
   #musicPayload(m, b) {
     return cmd.music({
       mic: m.source === 'app' ? 'app' : 'bar', display: m.display === 'screen' ? 'screen' : 'strip',
-      effect: m.pattern ?? 1,
-      fg: m.fg ?? [255, 0, 255], bg: m.bg ?? [0, 0, 0],
-      sensitivity: m.sensitivity ?? 50, brightness: b,
+      effect: m.pattern ?? 1,   // 'auto' -> 0xFF
+      // Light bar: the app sends the one colour in both slots. Light screen: fg = peak dots, bg = columns.
+      fg: m.fg ?? [255, 0, 255], bg: m.display === 'screen' ? (m.bg ?? [255, 0, 0]) : (m.fg ?? [255, 0, 255]),
+      sensitivity: m.sensitivity ?? 100, brightness: b,
     });
   }
 
@@ -357,6 +390,45 @@ export class ZenggeBar extends EventTarget {
     const n = payload.length;
     this.#log('tx', n > 40 ? `${hex(payload.slice(0, 16))} … (${n} bytes)` : hex(payload));
     return latestKey ? this.#link.sendLatest(latestKey, payload) : this.#link.send(payload);
+  }
+
+  // ---------------- settings ----------------
+
+  /** Set the bar's clock from this device (the ZENGGE app does this on every connect). */
+  async syncClock(date = new Date()) {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    await this.#send(cmd.clock(date));
+    return date;
+  }
+
+  /** Strip setup from the bar (63): { pixels, segments, icId, ic, orderId, wiring, rgbw, musicPixels, musicSegments }. */
+  async readConfig() {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    const c = await this.#link.request(cmd.stripConfigQuery(), parseStripConfig);
+    this.config = c;
+    return c;
+  }
+
+  /** Write strip setup (62). The bar only applies it after a reconnect / power cycle. */
+  async writeConfig({ pixels, segments, ic, order, musicPixels, musicSegments }) {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    const payload = cmd.stripConfigSet({ pixels, segments, ic, order, musicPixels, musicSegments });
+    this.#log('info', 'strip setup written: reconnect or power-cycle the bar to apply');
+    await this.#send(payload);
+    return payload;
+  }
+
+  /** Read-only queries whose replies are only partly decoded. Each resolves to parsed data or null. */
+  async readExtras() {
+    if (!this.#link.connected) throw new Error('Bar not connected');
+    const ask = (p, m) => this.#link.request(p, m, 2500).catch(() => null);
+    return {
+      music: await ask(cmd.musicQuery(), parseMusic),
+      settled: await ask(cmd.settledQuery(), parseSettled),
+      powerOn: await ask(cmd.powerOnQuery(), parsePowerOn),
+      remote: await ask(cmd.remoteQuery(), rawReply(0x2b)),
+      timers: await ask(cmd.timersQuery(), rawReply(0x22)),
+    };
   }
 
   // ---------------- experimental ----------------

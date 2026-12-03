@@ -13,18 +13,25 @@ Old app is in git commit `63bdcd3` for reference (index.html, styles.css, js/*.j
   - power `3B 23|24 0 0 0 0 0 0 0 32 0 0`
   - colour `3B A1 H/2 S V 0 0 0 0 0 0 0` (S,V 0-100)
   - effect `42 n speed bright` n 1..100, 255 = cycle all. bright 0 = off, so clamp ≥1.
-  - music `73 MIC DISPLAY pattern(1-16) fg(3) bg(3) sens bright`. MIC byte1: 01 bar's own mic, 00 app mic (app streams `74 v` ~25 Hz). DISPLAY byte2: 0x26 light bar/strip pattern set, 0x27 light screen pattern set (from decompiled ZENGGE app). All 4 combos valid → 2 mics × 2 sets × 16 patterns.
+  - music `73 MIC DISPLAY effect fg(3) bg(3) sens bright`. MIC byte1: 01 bar's own mic, 00 app mic (app streams `74 v` 0-150). DISPLAY byte2: 0x26 light bar = 16 patterns (only 11, 14, 15 use the colour; app sends it in fg AND bg), 0x27 light screen = 30 patterns (10 looks × still/scroll ←/scroll →; fg = peak dots, bg = column colour, used by 19-24, 28-30). effect 0xFF = auto-cycle. App default sensitivity 100, resend debounced 300 ms. Query `72 00` → reply mirrors 73.
   - app volume `74 v`. Measured response is non-linear: v 25→15 LEDs lit, 50→15, 75→61, 100→73.
   - zones/per-LED `59 LEN_HI LEN_LO RGB×73 00 1E transition speed 00`; transitions that work: 1 static, 2 running water (moves LED1→LED73 only), 3 strobe. 4 jump does nothing, 5 breathing barely dims. No brightness byte: scale RGB.
   - state `81 8A 8B` (reply family 0x0A) → `81 A3 power(23 on/24 off) mode(61 static,25 effect,62 music,24/other zones) ...`
-  - strip config `63 12 21 0F`.
+  - strip config get `63 12 21 0F` → `status 63 px16 seg16 ic order musicPx musicSeg` (status 1 = RGBW IC list); set `62 px16 seg16 ic order musicPx musicSeg F0` (px ≤ 300, px×seg ≤ 2048, musicPx ≤ 150, musicSeg ≤ 64, product ≤ 960); applies after reconnect/power cycle.
+
+### From the decompiled ZENGGE app (byte layouts certain, not all tried on hardware)
+- Fixed / two-colour `41 mode(1-10) fg(3) bg(3) speed dir 00 F0`: dir 0 forward, 1 reverse; no brightness byte (scale colours); app sends speed 1 for mode 1 and bg 0 for modes that ignore it. Readback `44 4A 4B F0`: [2] mode, [3-5] fg, [6-8] bg, [9] speed, [10] dir. `81` reply mode 0x61 with byte4 1-10 = settled.
+- Multi-colour `59 len16 RGB×N N16 mode speed dir`, mode 1 static, 2 running, 3 strobe, 4 jump, 5 breathe, 6 twinkle.
+- DIY programme `51` + 32 steps, stored and run by the bar (state mode byte 0x60). The app treats 0xA3 as a `Symphony_new_0xa2` device → extended steps of 10 bytes `F0 mode(1-34) speed fg(3) bg(3) flags` (flags 0x80 = whole strip, +1 = reverse); unused `0F`+9×00; then `0F` + checksum = 323 bytes (fragmented). Other models: 9-byte steps, 291 bytes (`cmd.diy(steps, { extended: false })`). Step mode names = the app's 33 preview simulators (34 has none).
+- Favourites playlist `43 id×50 (zero-padded) speed bright`: the bar cycles the listed 42-effects.
+- Clock `10 14 yy mm dd hh mi ss weekday(Mon=1) 00 0F`, sent on connect.
+- Read-only for now (values not decoded): power-on `32 3A 3B 0F` (set would be `31 a b c d 0F`), remote `2B 2C 2D`, timers `22 2A 2B 0F`.
 - Measured timings: running water speed→LEDs/s: 1→1.9, 25→3.16, 50→5.91, 75→16.12, 100→55.43. Strobe period: 1→3.58 s, 50→1.07 s, 100→0.068 s.
 - The bar renders app-streamed frames at only ~10 fps → smooth motion must come from on-bar animation.
 - One BLE connection at a time. A phone running the ZENGGE app grabs it.
 
-### Researched but UNVERIFIED commands (add to protocol, expose behind `experimental` flag + a probe button in Settings → Advanced)
+### Researched but UNVERIFIED commands (behind the `experimental` flag + probe buttons in Settings → Advanced)
 - `3B 01 00 00 b 00 b 00 00 00 00 00` — brightness only (b 0-100), keeps the running effect. If it dims zones mode it becomes the global dimmer.
-- `41 mode FGr FGg FGb BGr BGg BGb speed dir 00 F0` — "settled" two-colour effects, mode 1 solid, 2-10 animated, dir 0/1 = forward/reverse. (flux_led captures end `00 00`; try F0 first.)
 - `39 D1 R G B speed(1-31, inverted) bright extent(1-3)` — candle flicker.
 
 ## Effects knowledge (from camera data + research)
@@ -74,7 +81,11 @@ js/drivers/zengge/scenes.js     scene recipes + scene engine + scene previews   
 { kind: 'effect', n: 1-100|255, speed: 1-100 }
 { kind: 'music',  source: 'bar'|'app', display: 'strip'|'screen', pattern: 1-16, fg: [r,g,b], bg: [r,g,b], sensitivity: 1-100 }
 { kind: 'scene',  id: 'fire'|..., speed: 1-100 }             // built-in dynamic scenes
-{ kind: 'pixels', colors: [[r,g,b] × 73], transition: 1|2|3, speed: 1-100 }   // custom / saved
+{ kind: 'pixels', colors: [[r,g,b] × 73], transition: 1-6, speed: 1-100, dir: 0|1 }   // custom / saved
+{ kind: 'settled', mode: 1-10, fg, bg, speed: 1-100, dir: 0|1 }          // two-colour (41)
+{ kind: 'diy', steps: [{ mode: 1-34, speed, fg, bg, dir }] }            // programme stored on the bar (51)
+{ kind: 'favcycle', ids: [1-100 …], speed }                              // playlist (43)
+// music: display 'strip'|'screen', pattern 1-16|1-30|'auto'
 // device state
 { on: bool, brightness: 1-100, mode }
 ```

@@ -10,7 +10,8 @@ a binary code on the bar so the video can be lined up with the timeline without 
 Usage (from the Terminal panel; Bash-spawned processes have no Bluetooth permission):
   .venv/bin/python capture/session.py                 # everything (~60 min)
   .venv/bin/python capture/session.py calib zones     # only some parts
-  parts: sync calib zones settled effects music bright
+  effects:79 = start the effects part at effect 79
+  parts: sync calib zones settled effects music bright   (or just: expose  -> 60 s exposure check)
 
 Output: capture/sessions/<timestamp>/timeline.json  (wall-clock times, segment params)
 """
@@ -28,7 +29,7 @@ from led import WRITE, find_device  # noqa: E402
 
 N = 73
 HERE = os.path.dirname(os.path.abspath(__file__))
-PARTS = ["sync", "calib", "zones", "settled", "effects", "music", "bright"]
+PARTS = ["expose", "sync", "calib", "zones", "settled", "effects", "music", "bright"]
 
 OFF = [0, 0, 0]
 WHITE = [255, 255, 255]
@@ -109,6 +110,7 @@ class Director:
         self.timeline = []
         self.index = 0
         self.out = out_dir
+        self.effect_from = 1
 
     async def send(self, payload):
         self.seq = (self.seq + 1) & 0xFF
@@ -133,7 +135,8 @@ class Director:
         self.timeline.append({"i": self.index, "name": name, "params": params, "t0": t0, "t1": time.time()})
         self.index += 1
         self.save()
-        print(f"[{self.index:4d}] {name} {json.dumps(params)}", flush=True)
+        small = {k: v for k, v in params.items() if k not in ("colors", "frames")}
+        print(f"[{self.index:4d}] {name} {json.dumps(small)}", flush=True)
 
     def save(self):
         with open(os.path.join(self.out, "timeline.json"), "w") as f:
@@ -141,6 +144,19 @@ class Director:
                        "segments": self.timeline}, f, indent=1)
 
     # ---- parts
+    async def expose(self):
+        """Exposure check, not recorded: brightest colours on repeat for 60 s. Set the camera so
+        full white on the bar is NOT clipped (Blackmagic Camera: zebras at 95% must not show)."""
+        await self.send(power(True))
+        cols = [WHITE, [255, 0, 0], [0, 255, 0], [0, 0, 255], MAGENTA, [255, 200, 0]]
+        t0 = time.time()
+        k = 0
+        while time.time() - t0 < 60:
+            await self.send(zones(solid(cols[k % len(cols)])))
+            print(f"  showing {cols[k % len(cols)]}", flush=True)
+            k += 1
+            await asyncio.sleep(4 if k % len(cols) == 1 else 2)
+
     async def sync(self):
         await self.send(power(True))
         t0 = time.time()
@@ -196,7 +212,7 @@ class Director:
                                    lambda m=mode, d=direction: self.send(settled(m, MAGENTA, CYAN, 60, d)), 8)
 
     async def effects(self):
-        for n in list(range(1, 101)) + [255]:
+        for n in [n for n in list(range(1, 101)) + [255] if n >= self.effect_from]:
             secs = 60 if n == 255 else 24
             await self.segment("effect", {"n": n, "speed": 100, "bright": 100},
                                lambda n=n: self.send(effect(n, 100, 100)), secs)
@@ -245,6 +261,7 @@ async def main(parts):
     await asyncio.sleep(10)
     async with BleakClient(await find_device(), timeout=20) as client:
         d = Director(client, out)
+        d.effect_from = EFFECT_FROM
         for part in parts:
             print(f"--- {part}", flush=True)
             await {"sync": d.sync, "calib": d.calib, "zones": d.zones_modes, "settled": d.settled_modes,
@@ -255,7 +272,15 @@ async def main(parts):
 
 
 if __name__ == "__main__":
-    chosen = [p for p in sys.argv[1:] if p in PARTS] or PARTS
+    EFFECT_FROM = next((int(a.split(":")[1]) for a in sys.argv[1:] if a.startswith("effects:")), 1)
+    argv = [a.split(":")[0] for a in sys.argv[1:]]
+    chosen = [p for p in argv if p in PARTS] or [p for p in PARTS if p != "expose"]
+    if chosen == ["expose"]:
+        async def only_expose():
+            async with BleakClient(await find_device(), timeout=20) as client:
+                await Director(client, HERE).expose()
+        asyncio.run(only_expose())
+        sys.exit()
     if "sync" not in chosen:
         chosen = ["sync"] + chosen
     asyncio.run(main(chosen))

@@ -1,0 +1,403 @@
+{
+ "source": {
+  "zones_settled": "capture/sessions/20261203-054819",
+  "brightness": "capture/sessions/20261203-070223",
+  "method": "raw camera profiles at the LED positions, 30 fps; LED1 = controller end"
+ },
+ "zones": {
+  "2": {
+   "name": "Running water",
+   "what": "The 73-entry colour list rotates circularly, 1 LED per step, hard steps (no fading). NOTE: the list is drawn mirrored compared with static mode 1: at start LED k (1-based) shows colors[73-k] (0-based index), i.e. list index 0 sits at LED73.",
+   "startLayout": "reversed (colors[0] at LED73)",
+   "direction": {
+    "0": "pattern travels toward LED73 (away from controller)",
+    "1": "pattern travels toward LED1 (controller end)"
+   },
+   "formula": "LED k (0-based) at step n shows colors[(72 - k + n) mod 73] for dir 0, colors[(72 - k - n) mod 73] for dir 1",
+   "ledsPerSec": {
+    "speed30": {
+     "dir0": 3.331,
+     "dir1": 3.325
+    },
+    "speed80": {
+     "dir0": 17.958,
+     "dir1": 17.924
+    }
+   },
+   "loopSeconds": {
+    "speed30": 21.914,
+    "speed80": 4.065
+   },
+   "speedCurve": {
+    "points": [
+     [
+      1,
+      1.9
+     ],
+     [
+      25,
+      3.16
+     ],
+     [
+      30,
+      3.331
+     ],
+     [
+      50,
+      5.91
+     ],
+     [
+      75,
+      16.12
+     ],
+     [
+      80,
+      17.958
+     ],
+     [
+      100,
+      55.43
+     ]
+    ],
+    "recommended": "interpolate ln(LEDs/s) linearly between the points (curve is not a clean exponential)",
+    "cubicFitLn": {
+     "coef_s3_s2_s1_s0": [
+      9.85322e-07,
+      6.59053e-05,
+      0.0173968,
+      0.626834
+     ],
+     "maxRelError": 0.06
+    }
+   }
+  },
+  "3": {
+   "name": "Strobe",
+   "what": "Alternates one tick of the random-masked palette with one tick fully off. Colour list stays in place, NOT mirrored (colors[0] at LED1, like static mode 1). On every tick a new random set of LEDs is blanked (roughly 10-20 % of the bar; runs of 1-3 LEDs, occasionally up to ~10), the rest show their own list colour at full brightness. Hard cuts, no fading, no motion; successive masks are independent. dir has no visible effect.",
+   "tickSeconds": {
+    "speed30": 1.021,
+    "speed80": 0.142
+   },
+   "meanBrightnessOfLitTick": 0.693,
+   "fractionLedsDarkPerTick": 0.19,
+   "direction": {
+    "0": "no visible effect",
+    "1": "no visible effect"
+   },
+   "strobe": {
+    "speed30": {
+     "onSeconds": 1.021,
+     "offSeconds": 1.021,
+     "periodSeconds": 2.042
+    },
+    "speed80": {
+     "onSeconds": 0.142,
+     "offSeconds": 0.142,
+     "periodSeconds": 0.284
+    }
+   }
+  },
+  "4": {
+   "name": "Jump",
+   "what": "No black ticks - the masked palette is simply re-drawn with a new random mask each tick. Colour list stays in place, NOT mirrored (colors[0] at LED1, like static mode 1). On every tick a new random set of LEDs is blanked (roughly 10-20 % of the bar; runs of 1-3 LEDs, occasionally up to ~10), the rest show their own list colour at full brightness. Hard cuts, no fading, no motion; successive masks are independent. dir has no visible effect.",
+   "tickSeconds": {
+    "speed30": 1.011,
+    "speed80": 0.146
+   },
+   "meanBrightnessOfLitTick": 0.766,
+   "fractionLedsDarkPerTick": 0.093,
+   "direction": {
+    "0": "no visible effect",
+    "1": "no visible effect"
+   },
+   "stepsThrough": "random blanking masks over the fixed palette (it does not step through the colours)"
+  },
+  "5": {
+   "name": "Breathe",
+   "what": "In this capture indistinguishable from mode 4 (no brightness ramp was seen). Colour list stays in place, NOT mirrored (colors[0] at LED1, like static mode 1). On every tick a new random set of LEDs is blanked (roughly 10-20 % of the bar; runs of 1-3 LEDs, occasionally up to ~10), the rest show their own list colour at full brightness. Hard cuts, no fading, no motion; successive masks are independent. dir has no visible effect.",
+   "tickSeconds": {
+    "speed30": 1.013,
+    "speed80": 0.146
+   },
+   "meanBrightnessOfLitTick": 0.762,
+   "fractionLedsDarkPerTick": 0.101,
+   "direction": {
+    "0": "no visible effect",
+    "1": "no visible effect"
+   },
+   "breathe": {
+    "periodSeconds": null,
+    "depth": null,
+    "note": "no breathing observed; behaves as random-mask jump with the same tick"
+   }
+  },
+  "6": {
+   "name": "Twinkle",
+   "what": "In this capture indistinguishable from modes 4 and 5. Colour list stays in place, NOT mirrored (colors[0] at LED1, like static mode 1). On every tick a new random set of LEDs is blanked (roughly 10-20 % of the bar; runs of 1-3 LEDs, occasionally up to ~10), the rest show their own list colour at full brightness. Hard cuts, no fading, no motion; successive masks are independent. dir has no visible effect.",
+   "tickSeconds": {
+    "speed30": 1.022,
+    "speed80": 0.146
+   },
+   "meanBrightnessOfLitTick": 0.77,
+   "fractionLedsDarkPerTick": 0.098,
+   "direction": {
+    "0": "no visible effect",
+    "1": "no visible effect"
+   },
+   "twinkle": {
+    "whichLeds": "random, uniform over the bar, roughly 10-20 % off per tick",
+    "ratePerSecond": {
+     "speed30": 0.978,
+     "speed80": 6.849
+    }
+   }
+  },
+  "_notes": [
+   "Palette was 7 bands (8 on + 2 off) so 14 of 73 list entries are black; modes 3-6 may be designed for few-colour lists - worth re-testing with a solid list.",
+   "Every clip shows a ~0.3-0.5 s soft brightness rise after a black frame (also on static zones), so it is not mode specific (camera or controller fade-in).",
+   "Ticks of modes 3-6 are 3.4x (speed 30) and 2.6x (speed 80) the running-water step time."
+  ]
+ },
+ "settled": {
+  "1": {
+   "name": "Colour wipe",
+   "behaviour": "Whole bar first shows the previously stored colour (dim red on first use), then the fg colour wipes across LED by LED and stays solid. With dir 1 the bar was solid fg from the first frame (previous colour was already magenta), so its wipe was invisible.",
+   "fg": "fills the whole bar",
+   "bg": "not shown",
+   "motionAtSpeed60": {
+    "wipeLedsPerSec": 24.832,
+    "fullBarSeconds": 2.94
+   },
+   "dir": {
+    "0": "wipe starts at LED1 and runs toward LED73 (away from controller)",
+    "1": "not verifiable in this capture (old and new colour identical) - presumably from LED73"
+   }
+  },
+  "2": {
+   "name": "Stacking dot",
+   "behaviour": "Solid bg; a single fg pixel runs the length of the bar, parks at the far end and the next pixel starts (pixels pile up at the end; only the first parked pixel was captured in 8 s).",
+   "fg": "1-LED moving dot + parked pixels at the far end",
+   "bg": "whole bar",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 16.208,
+     "dir1": 16.346
+    },
+    "passSeconds": 4.504
+   },
+   "dir": {
+    "0": "dot runs LED1 -> LED73, stacks at LED73",
+    "1": "dot runs LED73 -> LED1 (parked pixel at LED1 only faintly visible, as if it lands just before LED1)"
+   }
+  },
+  "3": {
+   "name": "Theatre chase",
+   "behaviour": "Repeating 4-LED pattern: 1 fg + 3 bg, shifting by one LED per step in hard steps.",
+   "fg": "every 4th LED",
+   "bg": "the other 3 of every 4 LEDs",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 6.0,
+     "dir1": 5.998
+    },
+    "stepSeconds": 0.167,
+    "patternLeds": 4
+   },
+   "dir": {
+    "0": "pattern moves toward LED73 (away from controller)",
+    "1": "pattern moves toward LED1 (controller end)"
+   }
+  },
+  "4": {
+   "name": "Comet",
+   "behaviour": "Solid bg with one fg comet about 10 LEDs long: dim tail (~10-15 %) brightening to the leading edge. Wraps around the bar.",
+   "fg": "10-11 LED comet, brightest at the head",
+   "bg": "rest of the bar",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 8.266,
+     "dir1": 8.238
+    },
+    "lengthLeds": 11.0,
+    "loopSeconds": 8.831
+   },
+   "dir": {
+    "0": "moves toward LED73 (away from controller), bright head leading",
+    "1": "moves toward LED1 (controller end), bright head leading"
+   }
+  },
+  "5": {
+   "name": "Half-bar band",
+   "behaviour": "Solid bg with one long full-brightness fg block (about half the bar) travelling along; it grows in from the start end, then its tail follows.",
+   "fg": "~37 LED solid block",
+   "bg": "rest of the bar",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 8.42,
+     "dir1": 8.22
+    },
+    "lengthLeds": 37,
+    "note": "front/tail edge speed; block fully entered after ~4.6 s"
+   },
+   "dir": {
+    "0": "enters at LED1, moves toward LED73 (away from controller)",
+    "1": "enters at LED73, moves toward LED1 (controller end)"
+   }
+  },
+  "6": {
+   "name": "Capsule on black",
+   "behaviour": "Bar is OFF except one 10-LED segment: 6 LEDs of bg colour capped by 2 fg LEDs at each end, all at reduced brightness (~40 %).",
+   "fg": "2 LEDs at each end of the segment",
+   "bg": "6-LED core of the segment (the rest of the bar is black, not bg)",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 8.313,
+     "dir1": 8.257
+    },
+    "lengthLeds": 10,
+    "loopSeconds": 8.781
+   },
+   "dir": {
+    "0": "moves toward LED73 (away from controller)",
+    "1": "moves toward LED1 (controller end)"
+   }
+  },
+  "7": {
+   "name": "Slow fade-in",
+   "behaviour": "Whole bar fades up from black to the fg colour, roughly linearly and very slowly; still rising when the 8 s clip ends.",
+   "fg": "whole bar (fading)",
+   "bg": "not shown",
+   "motionAtSpeed60": {
+    "levelAfterSeconds": {
+     "1": 0.044,
+     "2": 0.12,
+     "4": 0.307,
+     "6": 0.521,
+     "7.9": 0.639
+    },
+    "note": "linearised camera estimate, +-15 %; full cycle (and whether it fades back down) not captured"
+   },
+   "dir": {
+    "0": "no visible effect",
+    "1": "no visible effect"
+   }
+  },
+  "8": {
+   "name": "Flash on background",
+   "behaviour": "Solid bg; the whole bar flashes fg for a short moment at a steady rate.",
+   "fg": "whole bar during the flash",
+   "bg": "whole bar between flashes",
+   "motionAtSpeed60": {
+    "periodSeconds": 0.664,
+    "flashSeconds": 0.121,
+    "duty": 0.183
+   },
+   "dir": {
+    "0": "no visible effect",
+    "1": "no visible effect"
+   }
+  },
+  "9": {
+   "name": "Slow dot",
+   "behaviour": "Solid bg with a single fg pixel crawling along the bar (same as mode 2 but ~2.7x slower; it had covered 2/3 of the bar after 8 s, so the end behaviour was not seen).",
+   "fg": "1-LED moving dot",
+   "bg": "whole bar",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 6.13,
+     "dir1": 5.983
+    },
+    "passSeconds": 11.908
+   },
+   "dir": {
+    "0": "dot runs LED1 -> LED73",
+    "1": "dot runs LED73 -> LED1"
+   }
+  },
+  "10": {
+   "name": "Soft band",
+   "behaviour": "Solid bg with one ~15 LED fg band with soft edges (fades in over ~5 LEDs, bright ~5 LED core, fades out). Wraps around the bar.",
+   "fg": "~15 LED band, brightest in the middle",
+   "bg": "rest of the bar",
+   "motionAtSpeed60": {
+    "ledsPerSec": {
+     "dir0": 8.313,
+     "dir1": 8.214
+    },
+    "lengthLeds": 15.0,
+    "loopSeconds": 8.782
+   },
+   "dir": {
+    "0": "moves toward LED73 (away from controller)",
+    "1": "moves toward LED1 (controller end)"
+   }
+  },
+  "_colours": {
+   "sent": {
+    "fg": [
+     255,
+     0,
+     255
+    ],
+    "bg": [
+     0,
+     255,
+     255
+    ]
+   },
+   "seenLinearised": {
+    "fgElement": [
+     255,
+     1,
+     255
+    ],
+    "bgElement": [
+     1,
+     176,
+     214
+    ]
+   },
+   "channelOrder": "RGB (no R/G swap)",
+   "evidence": "The bar really shows magenta and cyan (camera signatures match the magenta / cyan calibration patches). The moving dot, comet, flash, wipe and fade are magenta and the backdrop is cyan, which is the natural fg/bg reading for bytes sent as R,G,B.",
+   "caveat": "Magenta and cyan are each other's image under an R<->G swap, so this colour pair cannot strictly exclude GRB (it would only exchange the fg/bg roles). A confirming shot with fg = [255,0,0], bg = [0,0,255] would settle it."
+  },
+  "_notes": [
+   "All speeds measured at speed byte 60. Comet/band/capsule modes 4, 5, 6, 10 all travel at ~8.3 LEDs/s; chase 6.0; dots 16.2 (mode 2) and 6.1 (mode 9).",
+   "The first ~0.1 s of each clip still shows the previous frame (BLE latency)."
+  ]
+ },
+ "brightness3B01": {
+  "command": "3B 01 00 00 b 00 b 00 00 00 00 00",
+  "worksOnEffects": true,
+  "worksOnZones": false,
+  "effects": {
+   "base": "0x42 effect 1 (rainbow), speed 50, brightness 100",
+   "factor": {
+    "100": 1.0,
+    "50": 0.511,
+    "10": 0.051
+   },
+   "factorNote": "mean linearised peak-channel level 1-3 s after the command, relative to the b=100 clip at the same frames (camera is strongly compressive, calibrated with the grey/primary patches; expect +-0.05 at b=50 and 0.04-0.07 at b=10). b=50 is ~linear, b=10 comes out darker than 10 %.",
+   "transition": "fades to the new level over ~0.3 s",
+   "restartsEffect": true,
+   "restartEvidence": {
+    "huePhaseJumpCycles": {
+     "100": 0.011,
+     "50": 0.237,
+     "10": 0.186
+    },
+    "note": "at b=50 and b=10 the rainbow phase snaps back to where the effect started (jump +0.21 cycle 1 s in); at b=100 (value unchanged) no jump and no visible change"
+   }
+  },
+  "zones": {
+   "base": "0x59 static rainbow",
+   "factor": {
+    "100": 1.002,
+    "50": 1.015,
+    "10": 1.027
+   },
+   "restartsEffect": false,
+   "note": "no change at all for any b - 3B 01 is ignored while 0x59 per-LED colours are shown"
+  }
+ }
+}

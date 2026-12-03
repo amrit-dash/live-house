@@ -16,7 +16,7 @@ export function describeMode(mode) {
   switch (mode.kind) {
     case 'colour': return mode.s < 8 ? 'White' : 'Colour';
     case 'effect': return mode.n === 255 ? 'Effect · cycle all' : `Effect #${mode.n}`;
-    case 'music': return `Music · ${mode.source === 'app' ? 'phone mic' : 'bar mic'} · ${musicName(mode.display, mode.pattern)}`;
+    case 'music': return `Music · ${mode.source === 'app' ? 'device mic' : 'bar mic'} · ${musicName(mode.display, mode.pattern)}`;
     case 'settled': return `Two-colour · ${SETTLED[(mode.mode || 1) - 1]?.label ?? mode.mode}`;
     case 'favcycle': return `Favourites playlist · ${mode.ids?.length ?? 0}`;
     case 'diy': {
@@ -48,10 +48,20 @@ export function renderHome(ctx) {
     tiles.length = 0;
     offs.splice(0).forEach(f => f());
     el.replaceChildren(...[
-      h('header.page-head', h('h1', store.household.name || 'Home'), h('p.page-sub', summary())),
+      h('header.page-head.page-head-row',
+        h('div', h('h1', store.household.name || 'Home'), h('p.page-sub', summary())),
+        store.devices.length ? h('div.btn-row',
+          h('button.btn', { type: 'button', onclick: allOff }, icon('power', { size: 18 }), 'All off'),
+          h('button.btn', { type: 'button', onclick: async () => { const rec = await ctx.addDevice(); if (rec) ctx.navigate(`#/d/${rec.id}`); } }, icon('plus', { size: 18 }), 'Add device')) : null),
       favouritesRow(),
       ...roomSections(),
     ].filter(Boolean));
+  }
+
+  function allOff() {
+    let k = 0;
+    for (const d of store.devices) { const drv = ctx.driverFor(d); if (drv?.state?.on) { drv.setPower(false); k++; } }
+    toast(k ? `Turned off ${k} device${k === 1 ? '' : 's'}` : 'Everything is already off');
   }
 
   function summary() {
@@ -63,9 +73,14 @@ export function renderHome(ctx) {
 
   function favouritesRow() {
     const favs = store.favourites.filter(f => ctx.getDevice(f.deviceId));
-    if (!favs.length) return null;
+    if (!store.devices.length) return null;
+    if (!favs.length) {
+      return h('section.favs', { attrs: { 'aria-label': 'Favourites' } },
+        h('div.section-head', h('h2.section-title', 'Favourites')),
+        h('p.fav-empty', icon('star', { size: 16 }), 'Star a scene, colour or effect on any device and it lands here for one-tap access.'));
+    }
     return h('section.favs', { attrs: { 'aria-label': 'Favourites' } },
-      h('h2.section-title', 'Favourites'),
+      h('div.section-head', h('h2.section-title', 'Favourites'), h('span.hint', 'Tap to play')),
       h('div.fav-row', favs.map(f => {
         const rec = ctx.getDevice(f.deviceId);
         const multi = store.devices.length > 1;
@@ -95,7 +110,7 @@ export function renderHome(ctx) {
     for (const [room, list] of byRoom) {
       const grid = h('div.tile-grid', list.map(deviceTile));
       if (++i === byRoom.size) grid.append(addTile());
-      out.push(h('section.room', h('h2.section-title', room), grid));
+      out.push(h('section.room', h('div.section-head', h('h2.section-title', room), h('span.hint', `${list.length} device${list.length === 1 ? '' : 's'}`)), grid));
     }
     return out;
   }
@@ -121,7 +136,7 @@ export function renderHome(ctx) {
     const tile = h('article.tile.device-tile',
       h('a.tile-link', { href: `#/d/${record.id}`, attrs: { 'aria-label': `Open ${record.name}` } },
         h('h3.tile-name', record.name),
-        canvas,
+        h('div.tile-stage', canvas),
         stateEl),
       chip,
       h('div.tile-controls', power, bright));
@@ -251,13 +266,16 @@ export function renderSettings(ctx) {
   };
 
   el.append(
-    h('header.page-head', h('h1', 'Settings')),
+    h('header.page-head', h('h1', 'Settings'), h('p.page-sub', 'Household, sharing and help')),
+    h('div.settings-grid',
 
     h('section.card',
       h('h2.card-title', 'Household'),
       h('label.field-wrap', h('span.field-label', 'Name'), nameInput),
       h('div.device-list',
+        store.devices.length ? null : h('p.empty-note', 'No devices yet.'),
         store.devices.map(d => h('a.row.row-link', { href: `#/d/${d.id}` },
+          h('span.dot', { dataset: { tone: ctx.connInfo(d).tone } }),
           h('span.row-text', h('span', d.name), h('small.hint', `${d.room || DEFAULT_ROOM} · ${ctx.connInfo(d).text}`)),
           icon('back', { size: 18 }))),
         h('button.btn', { type: 'button', onclick: async () => { const r = await ctx.addDevice(); if (r) ctx.navigate(`#/d/${r.id}`); } }, icon('plus', { size: 18 }), 'Add device'))),
@@ -285,7 +303,7 @@ export function renderSettings(ctx) {
       h('h3', 'One phone at a time'),
       h('p', 'The bar accepts a single connection. If it says “Busy”, someone else (or the ZENGGE app) is connected. Set “Disconnect when idle” in a device’s settings so it frees itself for others.'),
       h('h3', 'Hosting'),
-      h('p', 'Bluetooth only works over HTTPS (or localhost). GitHub Pages works well.')),
+      h('p', 'Bluetooth only works over HTTPS (or localhost). GitHub Pages works well.'))),
 
     h('p.about', `Home · ${location.host || 'local'} · v1`),
   );

@@ -1,9 +1,14 @@
 // LED bar device screen (#/d/<id>). Loaded lazily via drivers['zengge-bar'].ui().
 // export render({ record, driver, ctx }) -> { el, destroy }
+//
+// Layout: header (title row) + section tabs + section content in the centre, and an inspector
+// (live preview, power, brightness, now playing, favourites, recent, device) on the right when the
+// window is wide. Narrower windows move the preview into the sticky header and the inspector
+// cards below it (tablet) or below the section (phone, where the section tabs sit at the bottom).
 
 import {
   h, icon, iconButton, slider, segmented, powerButton, chip, toggle, sheet, toast, menuSheet,
-  confirmSheet, promptSheet, copyText, throttle, clamp, rgbHex, hexRgb, hsvRgb,
+  confirmSheet, promptSheet, copyText, throttle, clamp, rgbHex, hsvRgb, hsPad, colourButton, PALETTE,
 } from './components.js';
 import { BarRenderer, drawThumb } from '../core/render.js';
 import { makeSource } from '../drivers/zengge/preview.js';
@@ -12,23 +17,24 @@ import { IC_RGB, IC_RGBW, ORDER_RGB, ORDER_RGBW, STRIP_LIMITS } from '../drivers
 import { SCENES } from '../drivers/zengge/scenes.js';
 import { audio } from '../core/audio.js';
 import { store, save, modeKey, isFavourite, toggleFavourite, addScene, removeScene, exportShare, rooms, DEFAULT_ROOM } from '../core/store.js';
-import { describeMode } from './home.js';
+import { describeMode, applyFavourite } from './home.js';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const WIDE = matchMedia('(min-width: 1100px)');
 const TYPE = 'zengge-bar';
 const TABS = [
-  { id: 'scenes', label: 'Scenes' },
-  { id: 'colour', label: 'Colour' },
-  { id: 'effects', label: 'Effects' },
-  { id: 'music', label: 'Music' },
-  { id: 'custom', label: 'Custom' },
+  { id: 'scenes', label: 'Scenes', icon: 'scenes', help: 'Animated looks the app plays on the bar. Tap one to start it.' },
+  { id: 'colour', label: 'Colour', icon: 'palette', help: 'One solid colour, or a two-colour effect that runs on the bar itself.' },
+  { id: 'effects', label: 'Effects', icon: 'sparkle', help: 'The bar’s 100 built-in effects. Previews are approximate: each effect cycles through colours.' },
+  { id: 'music', label: 'Music', icon: 'music', help: 'The bar reacts to sound, from its own microphone or from this device’s.' },
+  { id: 'custom', label: 'Custom', icon: 'brush', help: 'Paint individual LEDs, or build a programme the bar plays by itself.' },
 ];
 const SWATCHES = [
   { name: 'Warm white', h: 32, s: 45 }, { name: 'White', h: 0, s: 0 }, { name: 'Red', h: 0, s: 100 },
   { name: 'Orange', h: 24, s: 100 }, { name: 'Amber', h: 40, s: 100 }, { name: 'Yellow', h: 56, s: 100 },
-  { name: 'Green', h: 120, s: 100 }, { name: 'Teal', h: 170, s: 100 }, { name: 'Cyan', h: 190, s: 100 },
-  { name: 'Blue', h: 230, s: 100 }, { name: 'Violet', h: 270, s: 100 }, { name: 'Magenta', h: 300, s: 100 },
-  { name: 'Pink', h: 330, s: 60 },
+  { name: 'Lime', h: 90, s: 100 }, { name: 'Green', h: 120, s: 100 }, { name: 'Teal', h: 170, s: 100 },
+  { name: 'Cyan', h: 190, s: 100 }, { name: 'Blue', h: 230, s: 100 }, { name: 'Violet', h: 270, s: 100 },
+  { name: 'Magenta', h: 300, s: 100 }, { name: 'Pink', h: 330, s: 60 },
 ];
 const PROBES = [
   { name: 'brightness3B01', label: 'Brightness only (3B 01)', what: 'Dims without changing the effect.' },
@@ -39,13 +45,20 @@ const MOTIONS = [
   { id: 4, label: 'Jump' }, { id: 5, label: 'Breathe' }, { id: 6, label: 'Twinkle' },
 ];
 const DIRS = [{ id: 0, label: 'Forward' }, { id: 1, label: 'Reverse' }];
+const KIND_LABEL = {
+  scene: 'Scene', colour: 'Solid colour', effect: 'Built-in effect', music: 'Music', settled: 'Two-colour effect',
+  pixels: 'Custom paint', diy: 'Programme on the bar', favcycle: 'Favourites playlist',
+};
+const TAB_OF = { scene: 'scenes', music: 'music', effect: 'effects', favcycle: 'effects', colour: 'colour', settled: 'colour', pixels: 'custom', diy: 'custom' };
 const newStep = () => ({ mode: 1, speed: 50, fg: [255, 60, 0], bg: [0, 0, 0], dir: 0 });
 const clone = o => JSON.parse(JSON.stringify(o));
+const sameRgb = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
 export function render({ record, driver, ctx }) {
   const offs = [];
   const on = (target, ev, fn) => { target.addEventListener(ev, fn); offs.push(() => target.removeEventListener(ev, fn)); };
   const n = () => driver.pixels || 73;
+  const flip = () => !!record.settings.flip;
 
   /* ---------- per-device drafts (remember choices for modes that aren't active) ---------- */
   const draft = store.ui.drafts[record.id] = Object.assign({
@@ -66,6 +79,11 @@ export function render({ record, driver, ctx }) {
   draft.favSpeed ??= 50;
   draft.customTab ||= 'paint';
   draft.pixels.dir ??= 0;
+  // Brush colours deliberately differ from the default paint so the first Fill visibly changes something.
+  draft.brushA ||= [0, 140, 255];
+  draft.brushB ||= [255, 0, 120];
+  store.ui.recent ||= {};
+  const recent = store.ui.recent[record.id] ||= [];
   const saveDraft = throttle(save, 500);
   const syncDraftFromState = () => {
     const m = driver.state?.mode;
@@ -81,35 +99,307 @@ export function render({ record, driver, ctx }) {
   syncDraftFromState();
 
   const current = () => driver.state?.mode || null;
-  const isActive = m => !!current() && modeKey(current()) === modeKey(m);
+
+  /* ---------- recent modes ---------- */
+  const identity = m => {
+    switch (m?.kind) {
+      case 'scene': return `scene:${m.id}`;
+      case 'effect': return `effect:${m.n}`;
+      case 'colour': return `colour:${Math.round(m.h / 4)}:${Math.round(m.s / 5)}`;
+      case 'settled': return `settled:${m.mode}`;
+      case 'music': return `music:${m.source}:${m.display}:${m.pattern}`;
+      default: return m?.kind || '';
+    }
+  };
+  let recentTimer = 0;
+  const noteRecent = mode => {
+    clearTimeout(recentTimer);
+    const m = clone(mode);
+    recentTimer = setTimeout(() => {
+      const id = identity(m);
+      const i = recent.findIndex(r => identity(r) === id);
+      if (i >= 0) recent.splice(i, 1);
+      recent.unshift(m);
+      recent.length = Math.min(recent.length, 8);
+      save();
+      paintRecent();
+    }, 1200);
+  };
+
   const applyNow = mode => {
     driver.apply(clone(mode));   // apply() also turns the bar on
+    noteRecent(mode);
     ctx.ensureConnected(record);
   };
   const apply = throttle(applyNow, 120);
 
-  /* ---------- header ---------- */
-  const title = h('h1.dev-name', record.name);
-  const connChip = h('button.conn-chip', { type: 'button', onclick: () => ctx.connect(record, { interactive: true }) });
-  const canvas = h('canvas.dev-preview', { attrs: { role: 'img', 'aria-label': 'Live preview of the bar' } });
+  /* ---------- stage: live preview + power + brightness ---------- */
+  const canvas = h('canvas.stage-canvas', { attrs: { role: 'img', 'aria-label': 'Live preview of the bar' } });
   const renderer = new BarRenderer(canvas);
-  renderer.flip = !!record.settings.flip;
-  const modeText = h('span.dev-mode');
+  renderer.flip = flip();
   const power = powerButton(!!driver.state?.on, v => { driver.setPower(v); ctx.ensureConnected(record); }, { label: 'Power' });
   const setB = throttle(v => driver.setBrightness(v), 80);
   const bright = slider({
     label: 'Brightness', min: 1, max: 100, value: driver.state?.brightness ?? 100, format: v => `${v}%`, cls: 'slider-main',
     onInput: v => setB(v),
   });
+  const endLabel = h('div.stage-ends');
+  const paintEnds = () => endLabel.replaceChildren(h('span', flip() ? 'LED 73' : 'LED 1'), h('span', 'Preview · approximate'), h('span', flip() ? 'LED 1' : 'LED 73'));
+  paintEnds();
+  const stage = h('section.stage', { attrs: { 'aria-label': 'Preview and power' } },
+    h('div.stage-bar', canvas),
+    endLabel,
+    h('div.stage-controls', power, bright));
 
-  const header = h('header.dev-head',
-    h('div.dev-top',
-      iconButton('back', 'Back to home', () => ctx.navigate('#/'), 'back-btn'),
-      h('div.dev-title', title, modeText),
-      connChip,
-      iconButton('gear', 'Device settings', openSettings)),
-    h('div.dev-stage', canvas, h('span.preview-note', 'Preview · approximate')),
-    h('div.dev-controls', power, bright));
+  /* ---------- header ---------- */
+  const title = h('h1.dev-name', record.name);
+  const modeText = h('span.dev-mode');
+  const connChip = h('button.conn-chip', { type: 'button', onclick: () => ctx.connect(record, { interactive: true }) });
+  const headTop = h('div.dev-top',
+    iconButton('back', 'Back to home', () => ctx.navigate('#/'), 'back-btn'),
+    h('div.dev-title', title, modeText),
+    connChip,
+    iconButton('gear', 'Device settings', () => openSettings()));
+  const header = h('header.dev-head', headTop);
+
+  /* ---------- section tabs ---------- */
+  let tab = store.ui.tabs[record.id] || TAB_OF[current()?.kind] || 'scenes';
+  const tabBtns = TABS.map(t => h('button.sec-tab', {
+    type: 'button', attrs: { role: 'tab', 'aria-selected': String(t.id === tab), 'aria-controls': 'dev-panel' },
+    onclick: () => setTab(t.id),
+  }, icon(t.icon, { size: 20 }), h('span', t.label)));
+  const tabbar = h('nav.sec-tabs', { attrs: { role: 'tablist', 'aria-label': 'Sections' } }, tabBtns);
+  tabbar.addEventListener('keydown', e => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const i = TABS.findIndex(t => t.id === tab);
+    const next = TABS[(i + d + TABS.length) % TABS.length].id;
+    setTab(next);
+    tabBtns[TABS.findIndex(t => t.id === next)].focus();
+  });
+
+  const secTitle = h('h2.sec-title');
+  const secHelp = h('p.sec-help');
+  const panelHost = h('section.panel#dev-panel', { attrs: { role: 'tabpanel' } });
+  let panel = null;
+  const main = h('div.dev-main', tabbar, h('div.sec-head', secTitle, secHelp), panelHost);
+
+  function setTab(id) {
+    if (id === tab && panel) return;
+    tab = id; store.ui.tabs[record.id] = id; save();
+    tabBtns.forEach((b, i) => b.setAttribute('aria-selected', String(TABS[i].id === id)));
+    showPanel();
+    paintNow(true);
+    const top = main.getBoundingClientRect().top;
+    if (top < 0) window.scrollBy({ top: top - (WIDE.matches ? 0 : header.offsetHeight), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  }
+  function showPanel() {
+    panel?.destroy?.();
+    const t = TABS.find(x => x.id === tab);
+    secTitle.textContent = t.label;
+    secHelp.textContent = t.help;
+    const make = { scenes: scenesPanel, colour: colourPanel, effects: effectsPanel, music: musicPanel, custom: customPanel }[tab];
+    panel = make();
+    panelHost.replaceChildren(panel.el);
+  }
+
+  /* ---------- inspector ---------- */
+  const stageSlot = h('div.stage-slot');
+  const nowCard = h('section.ins-card.now-card', { attrs: { 'aria-label': 'Now playing' } });
+  const favCard = h('section.ins-card', { attrs: { 'aria-label': 'Favourites' } });
+  const recentCard = h('section.ins-card', { attrs: { 'aria-label': 'Recent' } });
+  const devCard = h('section.ins-card.dev-card', { attrs: { 'aria-label': 'Device' } });
+  // Below the wide breakpoint the cards fold away behind one bar under the header.
+  store.ui.insOpen ??= false;
+  const insLabel = h('span.ins-toggle-text');
+  const insToggle = h('button.ins-toggle', { type: 'button', attrs: { 'aria-expanded': String(store.ui.insOpen) }, onclick: () => {
+    store.ui.insOpen = !store.ui.insOpen; save();
+    insToggle.setAttribute('aria-expanded', String(store.ui.insOpen));
+    inspector.dataset.open = String(store.ui.insOpen);
+  } }, insLabel, h('span.ins-toggle-hint', 'Favourites · recent · device'), icon('down', { size: 18 }));
+  const insCards = h('div.ins-cards', nowCard, favCard, recentCard, devCard);
+  const inspector = h('aside.inspector', { attrs: { 'aria-label': 'Now playing and device' }, dataset: { open: String(store.ui.insOpen) } }, stageSlot, insToggle, insCards);
+
+  const el = h('div.screen.device', header, main, inspector);
+
+  const placeStage = () => { if (WIDE.matches) stageSlot.append(stage); else header.append(stage); };
+  on(WIDE, 'change', placeStage);
+  placeStage();
+
+  /* ----- now playing ----- */
+  let nowShape = '', nowUpdaters = [], nowThumb = null;
+  const shapeOf = m => (m ? `${identity(m)}|${m.kind === 'pixels' ? m.transition : ''}|${m.kind === 'music' ? m.source + m.display : ''}` : 'none');
+  function paintNow(force = false) {
+    const st = driver.state || {};
+    const m = st.mode;
+    const shape = `${shapeOf(m)}|${!!st.on}|${tab}`;
+    if (shape === nowShape && !force) { nowUpdaters.forEach(f => f(m)); return; }
+    nowShape = shape;
+    nowUpdaters = [];
+    insLabel.textContent = m ? `Now playing: ${st.on ? describeMode(m) : 'off'}` : 'Now playing';
+    nowThumb = null;
+    const head = h('div.card-head', h('h2.card-title', 'Now playing'));
+    if (!m) {
+      nowCard.replaceChildren(head, h('p.empty-note', 'Nothing chosen yet. Pick a scene, colour or effect.'));
+      return;
+    }
+    const thumb = h('canvas.now-thumb', { attrs: { 'aria-hidden': 'true' } });
+    const star = starButton(() => current(), () => describeMode(current()), 'star-inline');
+    const ctrls = h('div.now-controls');
+    const add = (...xs) => ctrls.append(...xs.filter(Boolean));
+    const speedSlider = (val, onv) => {
+      const s = slider({ label: 'Speed', min: 1, max: 100, value: val ?? 50, onInput: onv });
+      nowUpdaters.push(mm => s.set(mm?.speed ?? 50));
+      return s;
+    };
+    const step = (label, fn) => h('button.btn.btn-small', { type: 'button', onclick: fn }, label);
+    switch (m.kind) {
+      case 'scene':
+        add(speedSlider(m.speed, v => { draft.sceneSpeed = v; apply({ ...current(), speed: v }); }));
+        break;
+      case 'effect': {
+        const go = d => {
+          const list = EFFECTS.map(e => e.n);
+          const i = list.indexOf(current().n);
+          applyNow({ ...current(), n: list[(i + d + list.length) % list.length] });
+        };
+        add(speedSlider(m.speed, v => { draft.effect.speed = v; apply({ ...current(), speed: v }); }),
+          h('div.btn-row.split', step('Previous effect', () => go(-1)), step('Next effect', () => go(1))));
+        break;
+      }
+      case 'favcycle':
+        add(speedSlider(m.speed, v => { draft.favSpeed = v; apply({ ...current(), speed: v }); }));
+        break;
+      case 'colour': {
+        const hue = slider({ label: 'Hue', min: 0, max: 359, value: m.h, format: v => `${v}°`, cls: 'slider-hue', onInput: v => apply({ ...current(), h: v }) });
+        const sat = slider({ label: 'Saturation', min: 0, max: 100, value: m.s, format: v => `${v}%`, cls: 'slider-sat', onInput: v => apply({ ...current(), s: v }) });
+        const paintSat = mm => sat.input.style.setProperty('--hue-c', rgbHex(hsvRgb(mm.h, 100)));
+        paintSat(m);
+        nowUpdaters.push(mm => { hue.set(mm.h); sat.set(mm.s); paintSat(mm); });
+        add(hue, sat);
+        break;
+      }
+      case 'settled': {
+        const info = SETTLED[m.mode - 1] || SETTLED[0];
+        const fg = colourButton({ label: 'Foreground', value: m.fg, allowDim: false, onChange: rgb => apply({ ...current(), fg: rgb }) });
+        const bg = info.bg ? colourButton({ label: 'Background', value: m.bg, onChange: rgb => apply({ ...current(), bg: rgb }) }) : null;
+        nowUpdaters.push(mm => { if (!sameRgb(fg.get(), mm.fg)) fg.set(mm.fg); if (bg && !sameRgb(bg.get(), mm.bg)) bg.set(mm.bg); });
+        add(h('div.colour-pair', fg, bg));
+        if (info.speed) add(speedSlider(m.speed, v => apply({ ...current(), speed: v })));
+        if (info.dir) {
+          const dir = segmented(DIRS, m.dir ? 1 : 0, id => applyNow({ ...current(), dir: id }), { label: 'Direction' });
+          nowUpdaters.push(mm => dir.set(mm.dir ? 1 : 0));
+          add(dir);
+        }
+        break;
+      }
+      case 'music': {
+        const uses = musicColours(m.display, m.pattern);
+        const sens = slider({ label: 'Sensitivity', min: 1, max: 100, value: m.sensitivity ?? 100, onInput: v => { audio.sensitivity = v; apply({ ...current(), sensitivity: v }); } });
+        nowUpdaters.push(mm => sens.set(mm.sensitivity ?? 100));
+        const max = m.display === 'screen' ? 30 : 16;
+        const go = d => {
+          const p = current().pattern === 'auto' ? 1 : current().pattern;
+          applyNow({ ...current(), pattern: ((p - 1 + d + max) % max) + 1 });
+        };
+        const fg = uses.fg ? colourButton({ label: m.display === 'screen' ? 'Peak dots' : 'Colour', value: m.fg, allowDim: false, onChange: rgb => apply({ ...current(), fg: rgb, ...(current().display === 'screen' ? {} : { bg: rgb }) }) }) : null;
+        const bg = uses.bg && m.display === 'screen' ? colourButton({ label: 'Columns', value: m.bg, allowDim: false, onChange: rgb => apply({ ...current(), bg: rgb }) }) : null;
+        add(m.source === 'app' ? micChip() : null, sens, (fg || bg) ? h('div.colour-pair', fg, bg) : null,
+          h('div.btn-row.split', step('Previous pattern', () => go(-1)), step('Next pattern', () => go(1))));
+        break;
+      }
+      case 'pixels': {
+        const motion = segmented(MOTIONS, m.transition ?? 1, id => applyNow({ ...current(), transition: id }), { label: 'Motion', cls: 'seg-wrap' });
+        add(motion);
+        if ((m.transition ?? 1) !== 1) add(speedSlider(m.speed, v => { draft.pixels.speed = v; apply({ ...current(), speed: v }); }));
+        if (m.transition === 2 || m.transition === 4) {
+          const dir = segmented(DIRS, m.dir ? 1 : 0, id => { draft.pixels.dir = id; applyNow({ ...current(), dir: id }); }, { label: 'Direction' });
+          nowUpdaters.push(mm => dir.set(mm.dir ? 1 : 0));
+          add(dir);
+        }
+        break;
+      }
+      case 'diy':
+        add(h('p.hint', `${m.steps?.length ?? 0} step${m.steps?.length === 1 ? '' : 's'}, stored and played by the bar.`));
+        break;
+    }
+    const target = TAB_OF[m.kind];
+    const open = target && target !== tab
+      ? h('button.link-btn', { type: 'button', onclick: () => setTab(target) }, `Open in ${TABS.find(t => t.id === target).label}`)
+      : null;
+    nowCard.replaceChildren(...[
+      head,
+      h('div.now-main', h('div.now-text', h('p.now-name', describeMode(m)), h('p.now-kind', `${KIND_LABEL[m.kind] || 'Mode'}${st.on ? '' : ' · bar is off'}`)), star),
+      thumb,
+      ctrls.childElementCount ? ctrls : null,
+      open].filter(Boolean));
+    nowThumb = thumb;
+  }
+
+  /* ----- favourites + recent ----- */
+  function modeChip(mode, label, onclick) {
+    const c = h('canvas.chip-thumb', { attrs: { 'aria-hidden': 'true' } });
+    requestAnimationFrame(() => drawThumb(c, stillFrame(mode, n()), flip()));
+    return h('button.mode-chip', { type: 'button', onclick, title: label, dataset: { key: modeKey(mode) } }, c, h('span.mode-chip-text', label));
+  }
+  const markChips = () => {
+    const k = current() ? modeKey(current()) : '';
+    for (const b of inspector.querySelectorAll('.mode-chip')) b.dataset.active = String(b.dataset.key === k);
+  };
+  function paintFavs() {
+    const favs = store.favourites.filter(f => f.deviceId === record.id);
+    favCard.replaceChildren(
+      h('div.card-head', h('h2.card-title', 'Favourites'), favs.length ? h('span.card-count', String(favs.length)) : ''),
+      favs.length
+        ? h('div.mode-chips', favs.map(f => modeChip(f.mode, f.name || describeMode(f.mode), () => { applyFavourite(ctx, f); noteRecent(f.mode); })))
+        : h('p.empty-note', 'Tap the star on any scene, colour, effect or pattern to pin it here.'));
+    markChips();
+  }
+  function paintRecent() {
+    const list = recent.filter(Boolean).slice(0, 6);
+    recentCard.replaceChildren(
+      h('div.card-head', h('h2.card-title', 'Recent'), list.length ? h('button.link-btn', { type: 'button', onclick: () => { recent.length = 0; save(); paintRecent(); } }, 'Clear') : ''),
+      list.length
+        ? h('div.mode-chips', list.map(m => modeChip(m, describeMode(m), () => applyNow(m))))
+        : h('p.empty-note', 'Modes you use show up here.'));
+    markChips();
+  }
+
+  /* ----- device info + quick actions ----- */
+  const devInfo = h('dl.dev-info');
+  const connBtn = h('button.btn.btn-small', { type: 'button' });
+  function paintDevice() {
+    const st = driver.status;
+    const info = ctx.connInfo(record);
+    const cfg = driver.config;
+    const bs = driver.barState;
+    const rows = [
+      ['Status', h('span.status-text', { dataset: { tone: info.tone } }, info.text)],
+      ['LEDs', `${driver.pixels || 73}${cfg?.segments > 1 ? ` × ${cfg.segments}` : ''}`],
+      ['Strip', cfg ? `${cfg.ic} · ${cfg.wiring}` : 'Read when connected'],
+      ['Model', bs?.model != null ? `0x${bs.model.toString(16).toUpperCase().padStart(2, '0')} Symphony` : '0xA3 Symphony'],
+      ['Firmware', bs?.raw?.length > 10 ? `v${bs.raw[10]}` : 'Read when connected'],
+      ['LED 1', flip() ? 'Right end' : 'Left end'],
+      ['Address', record.ble?.hint?.mac || '—'],
+      ['Signal', st === 'connected' ? 'Linked · strength not exposed' : '—'],
+    ];
+    devInfo.replaceChildren(...rows.map(([k, v]) => h('div.info-row', h('dt', k), h('dd', v))));
+    connBtn.textContent = st === 'connected' ? 'Disconnect' : st === 'connecting' ? 'Connecting…' : 'Connect';
+    connBtn.disabled = st === 'connecting';
+    connBtn.onclick = () => (st === 'connected' ? driver.disconnect() : ctx.connect(record, { interactive: true }));
+  }
+  const needConn = fn => async () => {
+    if (driver.status !== 'connected') { toast('Connect the bar first'); return; }
+    try { await fn(); } catch (err) { toast(`${err?.message || err}`, { kind: 'err' }); }
+  };
+  devCard.append(
+    h('div.card-head', h('h2.card-title', 'Device'), connBtn),
+    devInfo,
+    h('div.quick-actions',
+      h('button.btn.btn-small', { type: 'button', onclick: needConn(async () => { const d = await driver.syncClock(); toast(`Bar clock set to ${d.toLocaleTimeString()}`); }) }, icon('clock', { size: 16 }), 'Sync clock'),
+      h('button.btn.btn-small', { type: 'button', onclick: needConn(async () => { await driver.readConfig(); paintDevice(); toast('Read strip setup from the bar'); }) }, icon('refresh', { size: 16 }), 'Read state'),
+      h('button.btn.btn-small', { type: 'button', onclick: () => openSettings() }, icon('gear', { size: 16 }), 'Settings')));
 
   const updateHeader = () => {
     const st = driver.state || {};
@@ -120,23 +410,8 @@ export function render({ record, driver, ctx }) {
     power.set(st.on);
     bright.set(st.brightness ?? 100);
     el.dataset.on = String(!!st.on);
+    paintDevice();
   };
-
-  /* ---------- tabs ---------- */
-  const TAB_OF = { music: 'music', effect: 'effects', favcycle: 'effects', colour: 'colour', settled: 'colour', pixels: 'custom', diy: 'custom' };
-  let tab = store.ui.tabs[record.id] || TAB_OF[current()?.kind] || 'scenes';
-  const panelHost = h('section.panel', { attrs: { role: 'tabpanel' } });
-  let panel = null;
-  const seg = segmented(TABS, tab, id => { tab = id; store.ui.tabs[record.id] = id; save(); showPanel(); }, { label: 'Controls', cls: 'dev-tabs' });
-
-  function showPanel() {
-    panel?.destroy?.();
-    const make = { scenes: scenesPanel, colour: colourPanel, effects: effectsPanel, music: musicPanel, custom: customPanel }[tab];
-    panel = make();
-    panelHost.replaceChildren(panel.el);
-  }
-
-  const el = h('div.screen.device', header, h('div.dev-tabs-wrap', seg), panelHost);
 
   /* ---------- animated thumbnails (only those on screen, ~10 fps) ---------- */
   function thumbSet() {
@@ -146,11 +421,11 @@ export function render({ record, driver, ctx }) {
     }, { rootMargin: '80px' });
     let timer = 0;
     const tick = () => {
-      const t = reduceMotion.matches ? 1 : performance.now() / 1000;
+      const t = reduceMotion.matches ? 1.3 : performance.now() / 1000;
       for (const it of visible) {
         if (!it.src) { it.src = makeSource(it.mode(), { n: n(), audio }); it.buf = new Float32Array(n() * 3); }
         it.src(t, it.buf);
-        drawThumb(it.canvas, it.buf, !!record.settings.flip);
+        drawThumb(it.canvas, it.buf, flip());
       }
       timer = setTimeout(tick, reduceMotion.matches ? 1000 : 100);
     };
@@ -164,15 +439,21 @@ export function render({ record, driver, ctx }) {
   }
 
   /* ---------- star button ---------- */
-  function starButton(getMode, name) {
-    const b = h('button.star', { type: 'button', onclick: e => {
+  function starButton(getMode, name, cls = '') {
+    const b = h('button.star', { type: 'button', class: cls || null, onclick: e => {
       e.stopPropagation();
-      const now = toggleFavourite(record.id, getMode(), typeof name === 'function' ? name() : name);
+      const m = getMode();
+      if (!m) return;
+      const now = toggleFavourite(record.id, m, typeof name === 'function' ? name() : name);
       paint();
+      paintFavs();
+      panel?.sync?.();
+      paintNow(true);
       toast(now ? 'Added to favourites' : 'Removed from favourites');
     } });
     const paint = () => {
-      const f = isFavourite(record.id, getMode());
+      const m = getMode();
+      const f = !!m && isFavourite(record.id, m);
       b.replaceChildren(icon('star', { size: 18, filled: f }));
       b.setAttribute('aria-pressed', String(f));
       b.setAttribute('aria-label', f ? 'Remove favourite' : 'Add to favourites');
@@ -182,9 +463,13 @@ export function render({ record, driver, ctx }) {
     return b;
   }
 
+  const empty = (ico, title2, text, action = null) => h('div.empty-state', h('span.empty-icon', icon(ico, { size: 26 })), h('p.empty-title', title2), h('p.hint', text), action);
+  const subHead = (title2, text = '', extra = null) => h('div.sub-head', h('div.sub-text', h('h3.sub-title', title2), text ? h('p.hint', text) : null), extra);
+
   /* ================= Scenes ================= */
   function scenesPanel() {
     const cards = [];
+    const thumbs = thumbSet();
     const speed = slider({
       label: 'Scene speed', min: 1, max: 100, value: draft.sceneSpeed,
       onInput: v => {
@@ -192,58 +477,64 @@ export function render({ record, driver, ctx }) {
         if (current()?.kind === 'scene') apply({ ...current(), speed: v });
       },
     });
-    const speedWrap = h('div.panel-controls', speed);
-    const grid = h('div.scene-grid', SCENES.map(s => {
-      const mode = () => ({ kind: 'scene', id: s.id, speed: draft.sceneSpeed });
-      const card = h('div.scene-card',
-        h('button.scene-main', { type: 'button', onclick: () => applyNow(mode()) },
-          h('span.swatch', { style: { background: swatchBg(s.swatch) } }),
-          h('span.scene-name', s.name),
-          s.blurb ? h('span.scene-blurb', s.blurb) : null),
-        starButton(mode, s.name));
-      cards.push({ card, match: m => m?.kind === 'scene' && m.id === s.id });
-      return card;
-    }));
+    const speedWrap = h('div.control-bar', speed);
+    const card = (mode, name, blurb, { swatch = null, menu = null } = {}) => {
+      const cv = h('canvas.tile-thumb.scene-thumb', { attrs: { 'aria-hidden': 'true' } });
+      const st = starButton(mode, name);
+      const el2 = h('div.tile.scene-tile',
+        h('button.tile-main', { type: 'button', onclick: () => applyNow(mode()), attrs: { 'aria-label': `Play ${name}` } },
+          cv,
+          h('span.tile-body',
+            h('span.tile-name', name),
+            blurb ? h('span.tile-desc', blurb) : null,
+            swatch ? h('span.swatch-dots', swatch.map(c => h('span', { style: { background: c } }))) : null),
+          h('span.badge', 'Playing')),
+        h('div.tile-actions', st, menu));
+      thumbs.add(el2, cv, mode);
+      cards.push({ el: el2, st, mode });
+      return el2;
+    };
+    const grid = h('div.tile-grid.scene-grid', SCENES.map(s => card(() => ({ kind: 'scene', id: s.id, speed: draft.sceneSpeed }), s.name, s.blurb, { swatch: s.swatch })));
 
     const saved = store.scenes.filter(s => s.deviceType === TYPE);
-    const savedList = h('div.saved-grid', saved.map(s => {
-      const thumb = h('canvas.saved-thumb', { attrs: { 'aria-hidden': 'true' } });
-      requestAnimationFrame(() => drawThumb(thumb, s.mode.kind === 'pixels' ? pixelsFrame(s.mode.colors) : stillFrame(s.mode), !!record.settings.flip));
-      const card = h('div.scene-card.saved-card',
-        h('button.scene-main', { type: 'button', onclick: () => applyNow(s.mode) }, thumb, h('span.scene-name', s.name)),
-        starButton(() => s.mode, s.name),
-        iconButton('more', `More for ${s.name}`, () => menuSheet(s.name, [
-          { label: 'Rename', onclick: async () => {
-            const name = await promptSheet({ title: 'Rename scene', label: 'Name', value: s.name });
-            if (name) { s.name = name; for (const f of store.favourites) if (modeKey(f.mode) === modeKey(s.mode)) f.name = name; save(); showPanel(); }
-          } },
-          ...(s.mode.kind === 'pixels' || s.mode.kind === 'diy' ? [{ label: 'Edit in Custom', onclick: () => {
-            if (s.mode.kind === 'diy') { draft.diy = clone(s.mode); draft.customTab = 'programme'; } else { draft.pixels = clone(s.mode); draft.customTab = 'paint'; }
-            save(); seg.set('custom'); tab = 'custom'; showPanel();
-          } }] : []),
-          { label: 'Copy share link', onclick: () => copyText(exportShare({ household: store.household, scenes: [s] })) },
-          { label: 'Delete', danger: true, onclick: async () => {
-            if (await confirmSheet({ title: 'Delete scene?', text: `“${s.name}” will be removed from this phone.`, ok: 'Delete', danger: true })) { removeScene(s.id); showPanel(); }
-          } },
-        ]), 'more-btn'));
-      cards.push({ card, match: m => m && modeKey(m) === modeKey(s.mode) });
-      return card;
-    }));
+    const savedGrid = h('div.tile-grid.scene-grid', saved.map(s => card(() => s.mode, s.name, KIND_LABEL[s.mode.kind], {
+      menu: iconButton('more', `More for ${s.name}`, () => menuSheet(s.name, [
+        { label: 'Rename', onclick: async () => {
+          const name = await promptSheet({ title: 'Rename scene', label: 'Name', value: s.name });
+          if (name) { s.name = name; for (const f of store.favourites) if (modeKey(f.mode) === modeKey(s.mode)) f.name = name; save(); showPanel(); paintFavs(); }
+        } },
+        ...(s.mode.kind === 'pixels' || s.mode.kind === 'diy' ? [{ label: 'Edit in Custom', onclick: () => {
+          if (s.mode.kind === 'diy') { draft.diy = clone(s.mode); draft.customTab = 'programme'; } else { draft.pixels = clone(s.mode); draft.customTab = 'paint'; }
+          save(); setTab('custom');
+        } }] : []),
+        { label: 'Copy share link', onclick: () => copyText(exportShare({ household: store.household, scenes: [s] })) },
+        { label: 'Delete', danger: true, onclick: async () => {
+          if (await confirmSheet({ title: 'Delete scene?', text: `“${s.name}” will be removed from this device.`, ok: 'Delete', danger: true })) { removeScene(s.id); showPanel(); paintFavs(); }
+        } },
+      ])),
+    })));
 
     const sync = () => {
       const m = current();
       speedWrap.hidden = m?.kind !== 'scene';
       if (m?.kind === 'scene') speed.set(m.speed ?? draft.sceneSpeed);
-      for (const c of cards) c.card.setAttribute('data-active', String(!!c.match(m)));
+      for (const c of cards) {
+        const mm = c.mode();
+        c.el.dataset.active = String(!!m && (m.kind === 'scene' ? mm.kind === 'scene' && mm.id === m.id : modeKey(m) === modeKey(mm)));
+        c.st.paint();
+      }
     };
     sync();
     return {
-      el: h('div.stack',
+      el: h('div.stack-lg',
         speedWrap,
         grid,
-        h('h2.section-title', 'Saved scenes'),
-        saved.length ? savedList : h('p.empty-note', 'Paint something or build a programme in Custom and tap “Save as scene”.')),
+        h('section.stack',
+          subHead('Your scenes', 'Saved from Custom. Use ⋯ to rename, edit, share or delete.'),
+          saved.length ? savedGrid : empty('brush', 'No saved scenes yet', 'Paint the LEDs or build a programme in Custom, then tap “Save as scene”.',
+            h('button.btn', { type: 'button', onclick: () => setTab('custom') }, 'Open Custom')))),
       sync,
+      destroy: thumbs.destroy,
     };
   }
 
@@ -251,13 +542,15 @@ export function render({ record, driver, ctx }) {
   function colourPanel() {
     const c = draft.colour;
     const big = h('div.colour-big');
-    const hue = slider({ label: 'Hue', min: 0, max: 359, value: c.h, format: v => `${v}°`, cls: 'slider-hue', onInput: v => set({ h: v }) });
-    const sat = slider({ label: 'Saturation', min: 0, max: 100, value: c.s, format: v => `${v}%`, cls: 'slider-sat', onInput: v => set({ s: v }) });
-    const star = starButton(() => draft.colour, () => colourName(draft.colour));
-    const swatches = h('div.swatches', SWATCHES.map(sw => h('button.swatch-btn', {
+    const nameEl = h('p.colour-name');
+    const hexEl = h('p.colour-hex');
+    const pad = hsPad({ h: c.h, s: c.s, onInput: v => set(v) });
+    const star = starButton(() => draft.colour, () => colourName(draft.colour), 'star-inline');
+    const swBtns = SWATCHES.map(sw => h('button.swatch-btn', {
       type: 'button', style: { '--c': rgbHex(hsvRgb(sw.h, sw.s)) }, attrs: { 'aria-label': sw.name, title: sw.name },
-      onclick: () => { hue.set(sw.h); sat.set(sw.s); set({ h: sw.h, s: sw.s }, true); },
-    })));
+      onclick: () => { pad.set(sw); set({ h: sw.h, s: sw.s }, true); },
+    }));
+    const useBtn = h('button.btn.btn-primary', { type: 'button', onclick: () => applyNow(c) }, 'Use this colour');
     function set(patch, now = false) {
       Object.assign(c, patch);
       saveDraft();
@@ -266,22 +559,32 @@ export function render({ record, driver, ctx }) {
       (now ? applyNow : apply)(c);
     }
     function paint() {
-      big.style.setProperty('--c', rgbHex(hsvRgb(c.h, c.s)));
-      sat.input.style.setProperty('--hue-c', rgbHex(hsvRgb(c.h, 100)));
+      const rgb = hsvRgb(c.h, c.s);
+      big.style.setProperty('--c', rgbHex(rgb));
+      nameEl.textContent = colourName(c);
+      hexEl.textContent = `${rgbHex(rgb).toUpperCase()} · ${c.h}° · ${c.s}%`;
+      const live = current()?.kind === 'colour' && modeKey(current()) === modeKey(c);
+      useBtn.textContent = live ? 'On the bar now' : 'Use this colour';
+      useBtn.disabled = live;
+      swBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(SWATCHES[i].h === c.h && SWATCHES[i].s === c.s)));
     }
     paint();
     const two = twoColourSection();
     const sync = () => {
       const m = current();
-      if (m?.kind === 'colour' && modeKey(m) !== modeKey(c)) { Object.assign(c, m); hue.set(c.h); sat.set(c.s); paint(); star.paint(); }
+      if (m?.kind === 'colour' && modeKey(m) !== modeKey(c)) { Object.assign(c, m); pad.set(c); star.paint(); }
+      paint();
       two.sync();
     };
     return {
-      el: h('div.stack',
-        h('div.colour-head', big, h('div.colour-actions', h('button.btn', { type: 'button', onclick: () => applyNow(c) }, 'Use this colour'), star)),
-        hue, sat,
-        h('h2.section-title', 'Swatches'),
-        swatches,
+      el: h('div.stack-lg',
+        h('section.card.colour-layout',
+          h('div.colour-pad-wrap', pad, h('p.hint', 'Across for hue, up and down for saturation. Brightness is the slider by the preview.')),
+          h('div.colour-side',
+            h('div.colour-head', big, h('div.colour-meta', nameEl, hexEl), star),
+            useBtn,
+            h('h3.sub-title', 'Swatches'),
+            h('div.swatches', swBtns))),
         two.el),
       sync,
       destroy: two.destroy,
@@ -294,36 +597,34 @@ export function render({ record, driver, ctx }) {
     const thumbs = thumbSet();
     const tiles = [];
     const live = () => { saveDraft(); thumbs.reset(); for (const t of tiles) t.star.paint(); if (current()?.kind === 'settled') apply(st); };
-    const fg = h('input.colour-input', { type: 'color', value: rgbHex(st.fg), attrs: { 'aria-label': 'Foreground colour' }, oninput: e => { st.fg = hexRgb(e.target.value); live(); } });
-    const bg = h('input.colour-input', { type: 'color', value: rgbHex(st.bg), attrs: { 'aria-label': 'Background colour' }, oninput: e => { st.bg = hexRgb(e.target.value); live(); } });
-    const swap = h('button.btn.btn-small', { type: 'button', onclick: () => { [st.fg, st.bg] = [st.bg, st.fg]; fg.value = rgbHex(st.fg); bg.value = rgbHex(st.bg); live(); } }, icon('swap', { size: 16 }), 'Swap');
+    const fg = colourButton({ label: 'Foreground', value: st.fg, allowDim: false, onChange: rgb => { st.fg = rgb; live(); } });
+    const bg = colourButton({ label: 'Background', value: st.bg, onChange: rgb => { st.bg = rgb; live(); } });
+    const swap = h('button.btn.btn-small', { type: 'button', onclick: () => { [st.fg, st.bg] = [st.bg, st.fg]; fg.set(st.fg); bg.set(st.bg); live(); } }, icon('swap', { size: 16 }), 'Swap');
     const speed = slider({ label: 'Speed', min: 1, max: 100, value: st.speed, onInput: v => { st.speed = v; live(); } });
     const dir = segmented(DIRS, st.dir ? 1 : 0, id => { st.dir = id; live(); }, { label: 'Direction' });
-    const grid = h('div.fx-grid', SETTLED.map(info => {
+    const dirWrap = h('div.field-wrap', h('span.field-label', 'Direction'), dir);
+    const grid = h('div.tile-grid.fx-grid', SETTLED.map(info => {
       const mode = () => ({ ...st, mode: info.mode });
-      const thumb = h('canvas.fx-thumb', { attrs: { 'aria-hidden': 'true' } });
+      const thumb = h('canvas.tile-thumb', { attrs: { 'aria-hidden': 'true' } });
       const star = starButton(mode, () => `Two-colour · ${info.label}`);
-      const wrap = h('div.fx-tile',
-        h('button.fx-main', { type: 'button', title: info.desc, onclick: () => { st.mode = info.mode; saveDraft(); applyNow(st); }, attrs: { 'aria-label': `Two-colour effect ${info.label}` } },
-          thumb, h('span.fx-num', info.label), h('span.fx-fam', info.desc)),
-        star);
+      const wrap = h('div.tile.fx-tile',
+        h('button.tile-main', { type: 'button', title: info.desc, onclick: () => { st.mode = info.mode; saveDraft(); applyNow(st); sync(); }, attrs: { 'aria-label': `Two-colour effect ${info.label}` } },
+          thumb, h('span.tile-body', h('span.tile-name', info.label), h('span.tile-desc', info.desc)), h('span.badge', 'Playing')),
+        h('div.tile-actions', star));
       thumbs.add(wrap, thumb, mode);
       tiles.push({ wrap, info, star });
       return wrap;
     }));
     const sync = () => {
       const m = current();
-      if (m?.kind === 'settled' && modeKey(m) !== modeKey(st)) { Object.assign(st, clone(m)); fg.value = rgbHex(st.fg); bg.value = rgbHex(st.bg); speed.set(st.speed); dir.set(st.dir ? 1 : 0); thumbs.reset(); }
-      for (const t of tiles) t.wrap.dataset.active = String(m?.kind === 'settled' && m.mode === t.info.mode);
+      if (m?.kind === 'settled' && modeKey(m) !== modeKey(st)) { Object.assign(st, clone(m)); fg.set(st.fg); bg.set(st.bg); speed.set(st.speed); dir.set(st.dir ? 1 : 0); thumbs.reset(); }
+      for (const t of tiles) { t.wrap.dataset.active = String(m?.kind === 'settled' && m.mode === t.info.mode); t.star.paint(); }
     };
     sync();
     return {
-      el: h('div.stack',
-        h('h2.section-title', 'Two-colour effects'),
-        h('p.hint', 'Run on the bar itself with a foreground and background colour. Brightness scales both colours.'),
-        h('div.colour-pair', h('label.colour-field', fg, h('span', 'Foreground')), h('label.colour-field', bg, h('span', 'Background')), swap),
-        speed,
-        h('div.field-wrap', h('span.field-label', 'Direction'), dir),
+      el: h('section.stack',
+        subHead('Two-colour effects', 'Run on the bar itself with a foreground and background colour. Brightness scales both.'),
+        h('div.control-bar.two-controls', h('div.colour-pair', fg, bg, swap), speed, dirWrap),
         grid,
         h('p.hint', 'Solid ignores speed and background; Breathing ignores the background; Breathing and Flash have no direction.')),
       sync,
@@ -337,8 +638,10 @@ export function render({ record, driver, ctx }) {
     const tiles = [];
     const thumbs = thumbSet();
     const famIds = Object.keys(FAMILIES);
+    let query = '';
     const chips = h('div.chip-row', { attrs: { role: 'toolbar', 'aria-label': 'Filter effects' } });
-    const grid = h('div.fx-grid');
+    const grid = h('div.tile-grid.fx-grid');
+    const countEl = h('span.hint');
     const speed = slider({
       label: 'Effect speed', min: 1, max: 100, value: e.speed,
       onInput: v => {
@@ -347,58 +650,69 @@ export function render({ record, driver, ctx }) {
         if (current()?.kind === 'effect') apply({ ...current(), speed: v });
       },
     });
+    const search = h('input.field.search-field', { type: 'search', placeholder: 'Search: 42, dot, curtain…', attrs: { 'aria-label': 'Search effects', autocomplete: 'off', enterkeyhint: 'search' } });
+    search.addEventListener('input', () => { query = search.value.trim().toLowerCase().replace(/^#/, ''); buildGrid(); });
 
     // Favourites playlist: the bar cycles the starred effects itself (43).
+    const isFavFx = n2 => store.favourites.some(x => x.deviceId === record.id && x.mode.kind === 'effect' && x.mode.n === n2);
     const favIds = () => [...new Set(store.favourites.filter(x => x.deviceId === record.id && x.mode.kind === 'effect' && x.mode.n >= 1 && x.mode.n <= 100).map(x => x.mode.n))].slice(0, 50);
     const playlistMode = () => ({ kind: 'favcycle', ids: favIds(), speed: draft.favSpeed });
     const favText = h('p.hint');
-    const favBtn = h('button.btn.btn-primary', { type: 'button', onclick: () => {
+    const favBtn = h('button.btn.btn-primary.btn-small', { type: 'button', onclick: () => {
       const m = playlistMode();
       if (!m.ids.length) { toast('Star some effects first'); return; }
       applyNow(m);
       toast(`Playing ${m.ids.length} favourite effect${m.ids.length === 1 ? '' : 's'}`);
-    } }, 'Play favourites playlist');
+    } }, icon('play', { size: 16 }), 'Play playlist');
     const favSpeed = slider({ label: 'Playlist speed', min: 1, max: 100, value: draft.favSpeed, onInput: v => {
       draft.favSpeed = v; saveDraft();
       if (current()?.kind === 'favcycle') apply(playlistMode());
     } });
-    const playlist = h('div.panel-controls.stack',
-      h('h2.section-title', 'Favourites playlist'),
-      favText, favSpeed, favBtn);
+    const playlist = h('section.card.playlist',
+      h('div.card-head', h('h3.sub-title', 'Favourites playlist'), favBtn),
+      favText, favSpeed);
     const paintFav = () => {
       const ids = favIds();
       favText.textContent = ids.length
-        ? `Bar cycles these by itself: ${ids.map(x => `#${x}`).join(', ')}.`
-        : 'Bar cycles these by itself. Star effects below to add them (up to 50).';
+        ? `The bar cycles these by itself: ${ids.map(x => `#${x}`).join(', ')}.`
+        : 'Star effects (up to 50) and the bar will cycle through them on its own.';
       favBtn.disabled = !ids.length;
     };
 
     function buildChips() {
+      const count = id => (id === 'all' ? EFFECTS.length : id === 'fav' ? EFFECTS.filter(fx => isFavFx(fx.n)).length : EFFECTS.filter(fx => fx.family === id).length);
       const opts = [{ id: 'all', label: 'All' }, { id: 'fav', label: 'Favourites' }, ...famIds.map(id => ({ id, label: FAMILIES[id].label }))];
-      chips.replaceChildren(...opts.map(o => chip(o.label, { pressed: draft.filter === o.id, onclick: () => { draft.filter = o.id; saveDraft(); buildChips(); buildGrid(); } })));
+      chips.replaceChildren(...opts.map(o => chip(h('span.chip-in', o.label, h('span.chip-count', String(count(o.id)))), {
+        pressed: draft.filter === o.id,
+        onclick: () => { draft.filter = o.id; saveDraft(); buildChips(); buildGrid(); },
+      })));
     }
     function buildGrid() {
       thumbs.clear();
       tiles.length = 0;
       const f = draft.filter;
-      const list = EFFECTS.filter(fx => f === 'all' ? true : f === 'fav' ? store.favourites.some(x => x.deviceId === record.id && x.mode.kind === 'effect' && x.mode.n === fx.n) : fx.family === f);
+      const list = EFFECTS.filter(fx => (f === 'all' ? true : f === 'fav' ? isFavFx(fx.n) : fx.family === f)
+        && (!query || (/^\d+$/.test(query) ? String(fx.n).startsWith(query) : `${fx.label} ${FAMILIES[fx.family]?.label || ''}`.toLowerCase().includes(query))));
       grid.replaceChildren(...list.map(fx => {
         const mode = () => ({ kind: 'effect', n: fx.n, speed: e.speed });
-        const thumb = h('canvas.fx-thumb', { attrs: { 'aria-hidden': 'true' } });
+        const thumb = h('canvas.tile-thumb', { attrs: { 'aria-hidden': 'true' } });
         const fam = fx.label || FAMILIES[fx.family]?.label || '';
         const star = starButton(mode, fx.n === 255 ? 'Cycle all effects' : `Effect #${fx.n}`);
-        star.addEventListener('click', () => paintFav());
-        const wrap = h('div.fx-tile',
-          h('button.fx-main', { type: 'button', title: fx.desc || fam, onclick: () => applyNow(mode()), attrs: { 'aria-label': `Effect ${fx.n === 255 ? 'cycle all' : fx.n}, ${fam}` } },
+        star.addEventListener('click', () => { paintFav(); buildChips(); if (draft.filter === 'fav') buildGrid(); });
+        const wrap = h('div.tile.fx-tile',
+          h('button.tile-main', { type: 'button', title: fx.desc || fam, onclick: () => applyNow(mode()), attrs: { 'aria-label': `Effect ${fx.n === 255 ? 'cycle all' : fx.n}, ${fam}` } },
             thumb,
-            h('span.fx-num', fx.n === 255 ? 'All' : `#${fx.n}`),
-            h('span.fx-fam', fam)),
-          star);
+            h('span.tile-body', h('span.tile-name', h('span.fx-num', fx.n === 255 ? 'All' : `#${fx.n}`), fam), h('span.tile-desc', FAMILIES[fx.family]?.label !== fam ? FAMILIES[fx.family]?.label : '')),
+            h('span.badge', 'Playing')),
+          h('div.tile-actions', star));
         thumbs.add(wrap, thumb, mode);
-        tiles.push({ fx, wrap });
+        tiles.push({ fx, wrap, star });
         return wrap;
       }));
-      if (!list.length) grid.append(h('p.empty-note', 'No favourite effects yet. Tap the star on any effect.'));
+      countEl.textContent = `${list.length} effect${list.length === 1 ? '' : 's'}`;
+      if (!list.length) grid.append(f === 'fav' && !query
+        ? empty('star', 'No favourite effects yet', 'Tap the star on any effect to add it here and to the playlist.')
+        : empty('search', 'No matches', 'Try a number like 42 or a word like “dot”.'));
       sync();
     }
 
@@ -407,29 +721,55 @@ export function render({ record, driver, ctx }) {
       if (m?.kind === 'effect') { e.n = m.n; if (m.speed !== e.speed) { e.speed = m.speed; speed.set(m.speed); thumbs.reset(); } }
       if (m?.kind === 'favcycle') favSpeed.set(m.speed ?? draft.favSpeed);
       playlist.dataset.active = String(m?.kind === 'favcycle');
-      for (const t of tiles) t.wrap.dataset.active = String(m?.kind === 'effect' && m.n === t.fx.n);
+      for (const t of tiles) { t.wrap.dataset.active = String(m?.kind === 'effect' && m.n === t.fx.n); t.star.paint(); }
     };
     buildChips();
     buildGrid();
     paintFav();
     return {
-      el: h('div.stack', h('div.panel-controls', speed), playlist, chips, grid, h('p.hint', 'Previews are approximate: each effect cycles through colours on the bar.')),
+      el: h('div.stack-lg',
+        h('div.control-bar.fx-controls', h('label.search-wrap', icon('search', { size: 18 }), search), speed),
+        h('div.stack', chips, h('div.list-meta', countEl, h('span.hint', 'Tap to play · star to add to favourites'))),
+        grid,
+        playlist),
       sync,
       destroy() { thumbs.destroy(); },
     };
   }
 
   /* ================= Music ================= */
+  function micChip() {
+    const micText = h('span.mic-text');
+    const meterFill = h('span.meter-fill');
+    const b = h('button.mic-chip', { type: 'button', onclick: () => audio.start() }, icon('mic', { size: 18 }), micText, h('span.meter', { attrs: { 'aria-hidden': 'true' } }, meterFill));
+    const paint = () => {
+      const s = audio.state;
+      b.dataset.state = s;
+      micText.textContent = {
+        off: 'Tap to enable mic', starting: 'Starting mic…', live: 'Listening', suspended: 'Tap to resume mic',
+        blocked: 'Mic blocked — allow it in the address bar',
+        unsupported: window.isSecureContext ? 'Mic not available here' : 'Needs HTTPS',
+      }[s] || 'Tap to enable mic';
+      b.disabled = s === 'unsupported' || s === 'starting';
+    };
+    // Listeners drop themselves once the chip has left the page.
+    let seen = false;
+    const alive = () => { if (b.isConnected) { seen = true; return true; } if (seen) { audio.removeEventListener('state', onState); audio.removeEventListener('frame', onFrame); } return false; };
+    const onState = () => { if (alive()) paint(); };
+    const onFrame = () => { if (alive()) meterFill.style.transform = `scaleX(${clamp(audio.level || 0, 0, 1)})`; };
+    on(audio, 'state', onState);
+    on(audio, 'frame', onFrame);
+    paint();
+    return b;
+  }
+
   function musicPanel() {
     const m = draft.music;
     m.display = m.display === 'screen' ? 'screen' : 'strip';
     m.sensitivity ??= 100;
     if (m.display === 'strip') m.bg = [...m.fg];
     let lastPattern = m.pattern === 'auto' ? 1 : m.pattern;
-    const body = h('div.stack');
-    const micText = h('span.mic-text');
-    const meterFill = h('span.meter-fill');
-    const micChip = h('button.mic-chip', { type: 'button', onclick: () => audio.start() }, icon('mic', { size: 18 }), micText, h('span.meter', { attrs: { 'aria-hidden': 'true' } }, meterFill));
+    const body = h('div.stack-lg');
     const patterns = [];
     const thumbs = thumbSet();
     const colourBox = h('div.colour-pair');
@@ -441,29 +781,14 @@ export function render({ record, driver, ctx }) {
       if (current()?.kind === 'music' || now) (now ? applyNow : apply)(m);
     };
 
-    function micState() {
-      const s = audio.state;
-      micChip.dataset.state = s;
-      micText.textContent = {
-        off: 'Tap to enable mic', starting: 'Starting mic…', live: 'Listening', suspended: 'Tap to resume mic',
-        blocked: 'Mic blocked — allow it in the address bar',
-        unsupported: window.isSecureContext ? 'Mic not available in this browser' : 'Needs HTTPS',
-      }[s] || 'Tap to enable mic';
-      micChip.disabled = s === 'unsupported' || s === 'starting';
-    }
-    on(audio, 'state', micState);
-    on(audio, 'frame', () => { meterFill.style.transform = `scaleX(${clamp(audio.level || 0, 0, 1)})`; });
-
     function paintColours() {
       const uses = musicColours(m.display, m.pattern);
-      const picker = (key, label) => h('label.colour-field',
-        h('input.colour-input', { type: 'color', value: rgbHex(m[key]), attrs: { 'aria-label': label }, oninput: e => { update({ [key]: hexRgb(e.target.value) }); thumbs.reset(); } }),
-        h('span', label));
       const kids = [];
-      if (m.display === 'strip') { if (uses.fg) kids.push(picker('fg', 'Colour')); }
-      else { kids.push(picker('fg', 'Peak dot')); if (uses.bg) kids.push(picker('bg', 'Columns')); }
-      kids.push(h('small.hint', m.display === 'strip'
-        ? (uses.fg ? 'This pattern uses your colour.' : 'This pattern has its own colours.')
+      const pick = (key, label) => colourButton({ label, value: m[key], allowDim: false, onChange: rgb => { update({ [key]: rgb }); thumbs.reset(); } });
+      if (m.display === 'strip') { if (uses.fg) kids.push(pick('fg', 'Colour')); }
+      else { kids.push(pick('fg', 'Peak dots')); if (uses.bg) kids.push(pick('bg', 'Columns')); }
+      kids.push(h('p.hint.colour-note', m.display === 'strip'
+        ? (uses.fg ? 'This pattern uses your colour.' : 'This pattern has its own colours, so there is nothing to pick.')
         : (uses.bg ? 'Peak dots and column colour are yours.' : 'Columns have their own colours; peak dots use yours.')));
       colourBox.replaceChildren(...kids);
     }
@@ -473,50 +798,55 @@ export function render({ record, driver, ctx }) {
       thumbs.clear();
       audio.sensitivity = m.sensitivity;
       const max = m.display === 'screen' ? 30 : 16;
-      const sourceSeg = segmented([{ id: 'bar', label: 'Bar’s mic' }, { id: 'app', label: 'This phone/laptop' }], m.source, id => { update({ source: id }, current()?.kind === 'music'); build(); }, { label: 'Microphone' });
+      const sourceSeg = segmented([{ id: 'bar', label: 'Bar’s mic' }, { id: 'app', label: 'This device' }], m.source, id => { update({ source: id }, current()?.kind === 'music'); build(); }, { label: 'Microphone' });
       const setSeg = segmented([{ id: 'strip', label: 'Light bar · 16' }, { id: 'screen', label: 'Light screen · 30' }], m.display, id => {
         const p = m.pattern === 'auto' ? 'auto' : Math.min(m.pattern, id === 'screen' ? 30 : 16);
         update({ display: id, pattern: p }, current()?.kind === 'music');
         build();
       }, { label: 'Pattern set' });
-      const autoChip = chip('Auto-cycle', { pressed: m.pattern === 'auto', onclick: () => {
-        update({ pattern: m.pattern === 'auto' ? Math.min(lastPattern, max) : 'auto' }, true);
+      const auto = toggle({ label: 'Auto-cycle patterns', hint: 'The bar steps through every pattern in this set.', checked: m.pattern === 'auto', onChange: v => {
+        update({ pattern: v ? 'auto' : Math.min(lastPattern, max) }, true);
         build();
       } });
       const sens = slider({ label: 'Sensitivity', min: 1, max: 100, value: m.sensitivity, onInput: v => { audio.sensitivity = v; update({ sensitivity: v }); } });
       const list = MUSIC[m.display];
-      const grid = h('div.pattern-grid', list.map(p => {
+      const grid = h('div.tile-grid.fx-grid', list.map(p => {
         const mode = () => ({ ...m, pattern: p.pattern, bg: m.display === 'strip' ? [...m.fg] : m.bg });
-        const thumb = h('canvas.fx-thumb', { attrs: { 'aria-hidden': 'true' } });
-        const tag = m.display === 'strip' ? (p.colour ? 'Uses your colour' : '') : (p.column ? 'Your column colour' : '');
-        const wrap = h('div.pattern-tile',
-          h('button.pattern-main', { type: 'button', onclick: () => { lastPattern = p.pattern; update({ pattern: p.pattern }, true); paintColours(); sync(); autoChip.setAttribute('aria-pressed', 'false'); } },
+        const thumb = h('canvas.tile-thumb', { attrs: { 'aria-hidden': 'true' } });
+        const tag = m.display === 'strip' ? (p.colour ? 'Uses your colour' : 'Own colours') : (p.column ? 'Your column colour' : 'Own column colours');
+        const star = starButton(mode, `${m.source === 'app' ? 'Device mic' : 'Bar mic'} · ${p.label}`);
+        const wrap = h('div.tile.fx-tile',
+          h('button.tile-main', { type: 'button', onclick: () => { lastPattern = p.pattern; update({ pattern: p.pattern }, true); build(); } },
             thumb,
-            h('span.fx-num', `${p.pattern} · ${p.label}`),
-            tag ? h('span.fx-fam', tag) : null),
-          starButton(mode, `${m.source === 'app' ? 'Phone mic' : 'Bar mic'} · ${p.label}`));
+            h('span.tile-body', h('span.tile-name', h('span.fx-num', String(p.pattern)), p.label), h('span.tile-desc', tag)),
+            h('span.badge', 'Playing')),
+          h('div.tile-actions', star));
         thumbs.add(wrap, thumb, mode);
-        patterns.push({ wrap, p });
+        patterns.push({ wrap, p, star });
         return wrap;
       }));
       paintColours();
+      const playing = current()?.kind === 'music';
       body.replaceChildren(
-        h('div.field-wrap', h('span.field-label', 'Microphone'), sourceSeg),
-        m.source === 'app' ? h('div.mic-row', micChip, h('p.hint', 'Your phone listens and streams the level to the bar. Keep this page open.')) : h('p.hint', 'The bar listens with its own microphone.'),
-        sens,
-        h('div.field-wrap', h('span.field-label', 'Pattern set'), setSeg),
-        h('div.chip-row', autoChip, h('span.hint.auto-note', 'Bar steps through every pattern in this set.')),
-        colourBox,
-        h('h2.section-title', 'Patterns'),
-        grid,
-        h('p.hint', 'Previews are approximate and follow the music level.'),
-        h('button.btn.btn-primary.wide', { type: 'button', onclick: () => applyNow(m) }, 'Start music mode'));
-      micState();
+        h('section.card.music-setup',
+          h('div.music-grid',
+            h('div.field-wrap', h('span.field-label', 'Listen with'), sourceSeg),
+            h('div.field-wrap', h('span.field-label', 'Pattern set'), setSeg)),
+          m.source === 'app' ? h('div.mic-row', micChip(), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('p.hint', 'The bar listens with its own microphone. Nothing streams from here.'),
+          h('div.music-grid', sens, auto),
+          colourBox,
+          h('div.btn-row', h('button.btn.btn-primary', { type: 'button', onclick: () => applyNow(m) }, icon('play', { size: 16 }), playing ? 'Restart music mode' : 'Start music mode'))),
+        h('section.stack',
+          subHead('Patterns', m.pattern === 'auto' ? 'Auto-cycle is on: tap a pattern to pin one instead.' : 'Previews are approximate and follow the music level.'),
+          grid));
       sync();
     }
     const sync = () => {
       const cur = current();
-      for (const t of patterns) t.wrap.dataset.active = String(cur?.kind === 'music' && cur.source === m.source && (cur.display || 'strip') === m.display && cur.pattern === t.p.pattern);
+      for (const t of patterns) {
+        t.wrap.dataset.active = String(cur?.kind === 'music' && cur.source === m.source && (cur.display || 'strip') === m.display && cur.pattern === t.p.pattern);
+        t.star.paint();
+      }
     };
     build();
     return { el: body, sync, destroy: () => thumbs.destroy() };
@@ -527,10 +857,10 @@ export function render({ record, driver, ctx }) {
     const host = h('div');
     let sub = null;
     const show = () => { sub?.destroy?.(); sub = draft.customTab === 'programme' ? programmePanel() : paintPanel(); host.replaceChildren(sub.el); };
-    const tabs = segmented([{ id: 'paint', label: 'Paint' }, { id: 'programme', label: 'Programme' }], draft.customTab, id => { draft.customTab = id; saveDraft(); show(); }, { label: 'Custom mode' });
+    const tabs = segmented([{ id: 'paint', label: 'Paint LEDs' }, { id: 'programme', label: 'Programme' }], draft.customTab, id => { draft.customTab = id; saveDraft(); show(); }, { label: 'Custom mode', cls: 'seg-inline' });
     show();
     return {
-      el: h('div.stack', tabs, host),
+      el: h('div.stack-lg', tabs, host),
       sync: () => sub?.sync?.(),
       destroy: () => sub?.destroy?.(),
     };
@@ -541,96 +871,211 @@ export function render({ record, driver, ctx }) {
     const count = n();
     while (px.colors.length < count) px.colors.push([0, 0, 0]);
     px.colors.length = count;
-    let sel = null;            // [a, b] inclusive, or null = whole bar
-    let anchor = -1;
+    let sel = null;            // [a, b] inclusive LED indexes (0 = LED 1), or null = nothing selected
+    let anchor = -1, dragging = false, cursor = 0;
 
-    const cells = px.colors.map((_, i) => h('span.px', { dataset: { i } }));
-    const grid = h('div.px-grid', { attrs: { 'aria-label': 'LEDs. Drag to select.', role: 'group' } }, cells);
-    grid.style.direction = record.settings.flip ? 'rtl' : 'ltr';
+    // One straight row in the bar's physical order: LED 1 sits at the controller end.
+    const order = Array.from({ length: count }, (_, k) => (flip() ? count - 1 - k : k));
+    const cells = new Array(count);
+    const row = h('div.led-row', { tabIndex: 0, attrs: { role: 'group', 'aria-label': `${count} LEDs. Drag to select, Shift-click to extend, arrow keys to move, Enter to fill.` } },
+      order.map(i => {
+        const c = h('span.led', { dataset: { i } }, i === 0 || (i + 1) % 5 === 0 ? h('span.led-num', String(i + 1)) : null);
+        cells[i] = c;
+        return c;
+      }));
+    const scroller = h('div.led-scroll', row);
+    const mapCells = [];
+    const map = h('div.led-map', { attrs: { 'aria-hidden': 'true' } });
+    for (const i of order) { const m = h('span.map-led'); mapCells[i] = m; map.append(m); }
+    const view = h('span.map-view');
+    map.append(view);
     const selText = h('span.sel-text');
-    const colA = h('input.colour-input', { type: 'color', value: '#ff8c28', attrs: { 'aria-label': 'Colour' } });
-    const colB = h('input.colour-input', { type: 'color', value: '#2848ff', attrs: { 'aria-label': 'Second colour (gradient)' } });
+    const ends = h('div.led-ends', h('span', flip() ? `LED ${count}` : 'LED 1 · controller'), h('span', flip() ? 'LED 1 · controller' : `LED ${count}`));
 
+    const quickColours = PALETTE.slice(0, 17);
+    const quick = quickColours.map(c => h('button.swatch-btn.swatch-sm', {
+      type: 'button', style: { '--c': rgbHex(c) }, attrs: { 'aria-label': `Brush ${rgbHex(c)}` },
+      onclick: () => { draft.brushA = [...c]; brushA.set(c); saveDraft(); paintSwatchState(); },
+    }));
+    const paintSwatchState = () => quick.forEach((b, k) => b.setAttribute('aria-pressed', String(sameRgb(quickColours[k], draft.brushA))));
+    const brushA = colourButton({ label: 'Colour', value: draft.brushA, allowDim: false, onChange: rgb => { draft.brushA = rgb; saveDraft(); paintSwatchState(); } });
+    const brushB = colourButton({ label: 'Gradient to', value: draft.brushB, allowDim: false, onChange: rgb => { draft.brushB = rgb; saveDraft(); } });
+
+    // Every tool writes the colours, repaints, then sends right away. The driver keeps only the
+    // latest frame and throttles writes to the bar, so rapid taps can't queue up.
     const sendLive = throttle(() => applyNow(px), 150);
-    const changedPx = () => { paintCells(); saveDraft(); sendLive(); };
+    const changedPx = label => {
+      paintCells();
+      saveDraft();
+      applyNow(px);
+      if (label) toast(driver.status === 'connected' ? label : `${label} · connect the bar to see it`);
+    };
+    const clearBtn = h('button.btn.btn-small', { type: 'button', onclick: () => { sel = null; anchor = -1; paintCells(); } }, 'Clear');
+    const allBtn = h('button.btn.btn-small', { type: 'button', onclick: () => { anchor = 0; sel = [0, count - 1]; paintCells(); } }, 'Select all');
 
     function paintCells() {
-      const [a, b] = sel || [-1, -1];
-      cells.forEach((c, i) => {
-        c.style.setProperty('--c', rgbHex(px.colors[i]));
-        c.classList.toggle('sel', i >= a && i <= b);
-      });
-      selText.textContent = sel ? `LEDs ${sel[0] + 1}–${sel[1] + 1} selected` : 'Whole bar';
+      const [a, b] = sel || [-1, -2];
+      const focused = document.activeElement === row;
+      for (let i = 0; i < count; i++) {
+        const hex = rgbHex(px.colors[i]);
+        const inSel = i >= a && i <= b;
+        cells[i].style.setProperty('--c', hex);
+        cells[i].classList.toggle('sel', inSel);
+        cells[i].classList.toggle('dark', px.colors[i].every(v => v < 10));
+        cells[i].classList.toggle('cursor', focused && i === cursor);
+        mapCells[i].style.background = hex;
+        mapCells[i].classList.toggle('sel', inSel);
+      }
+      selText.textContent = sel
+        ? `${b - a + 1} LED${b === a ? '' : 's'} selected (${a + 1}${b > a ? `–${b + 1}` : ''})`
+        : `Nothing selected: tools paint all ${count} LEDs`;
+      selText.dataset.has = String(!!sel);
+      clearBtn.disabled = !sel;
     }
-    const range = () => { const [a, b] = sel || [0, count - 1]; return Array.from({ length: b - a + 1 }, (_, k) => a + k); };
+    const targets = () => { const [a, b] = sel || [0, count - 1]; return Array.from({ length: b - a + 1 }, (_, k) => a + k); };
+    const scopeText = () => (sel ? `${sel[1] - sel[0] + 1} LED${sel[1] === sel[0] ? '' : 's'}` : 'the whole bar');
 
+    // Nearest LED by x only, so gaps between pills and wobbly vertical drags still select.
     const idxAt = e => {
-      const t = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.px');
-      return t && grid.contains(t) ? Number(t.dataset.i) : -1;
+      let best = -1, bestD = Infinity;
+      for (let i = 0; i < count; i++) {
+        const r = cells[i].getBoundingClientRect();
+        const d = e.clientX < r.left ? r.left - e.clientX : e.clientX > r.right ? e.clientX - r.right : 0;
+        if (d < bestD) { bestD = d; best = i; if (!d) break; }
+      }
+      return best;
     };
-    grid.addEventListener('pointerdown', e => {
+    row.addEventListener('pointerdown', e => {
       const i = idxAt(e);
       if (i < 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
-      grid.setPointerCapture(e.pointerId);
-      anchor = i;
-      sel = [i, i];
+      row.focus({ preventScroll: true });
+      if (e.shiftKey && anchor >= 0) sel = [Math.min(anchor, i), Math.max(anchor, i)];
+      else { anchor = i; sel = [i, i]; }
+      cursor = i;
+      dragging = true;
+      row.setPointerCapture(e.pointerId);
       paintCells();
     });
-    grid.addEventListener('pointermove', e => {
-      if (anchor < 0) return;
+    row.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const r = scroller.getBoundingClientRect();
+      if (e.clientX > r.right - 28) scroller.scrollLeft += 10; else if (e.clientX < r.left + 28) scroller.scrollLeft -= 10;
       const i = idxAt(e);
-      if (i < 0) return;
+      if (i < 0 || i === cursor) return;
+      cursor = i;
       sel = [Math.min(anchor, i), Math.max(anchor, i)];
       paintCells();
     });
-    const end = () => { anchor = -1; };
-    grid.addEventListener('pointerup', end);
-    grid.addEventListener('pointercancel', end);
+    const end = () => { dragging = false; };
+    row.addEventListener('pointerup', end);
+    row.addEventListener('pointercancel', end);
+    row.addEventListener('focus', paintCells);
+    row.addEventListener('blur', paintCells);
+    row.addEventListener('keydown', e => {
+      const visual = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (visual) {
+        e.preventDefault();
+        const d = flip() ? -visual : visual;
+        const prev = cursor;
+        cursor = clamp(cursor + d, 0, count - 1);
+        if (e.shiftKey) { if (anchor < 0) anchor = prev; sel = [Math.min(anchor, cursor), Math.max(anchor, cursor)]; }
+        else { anchor = cursor; sel = [cursor, cursor]; }
+        cells[cursor].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        paintCells();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault(); anchor = 0; sel = [0, count - 1]; paintCells();
+      } else if (e.key === 'Escape') {
+        sel = null; anchor = -1; paintCells();
+      } else if (e.key === 'Enter') {
+        e.preventDefault(); fill();
+      }
+    });
 
-    const fill = () => { const c = hexRgb(colA.value); for (const i of range()) px.colors[i] = [...c]; changedPx(); };
-    const gradient = () => {
-      const a = hexRgb(colA.value), b = hexRgb(colB.value), r = range(), L = Math.max(1, r.length - 1);
-      r.forEach((i, k) => { const t = k / L; px.colors[i] = a.map((v, j) => Math.round(v + (b[j] - v) * t)); });
-      changedPx();
+    // Overview map: the whole bar at a glance plus the visible window; drag it to scroll the row.
+    const paintView = () => {
+      const sw = scroller.scrollWidth, cw = scroller.clientWidth;
+      map.classList.toggle('fits', sw <= cw + 1);
+      view.style.left = `${(scroller.scrollLeft / sw) * 100}%`;
+      view.style.width = `${(cw / sw) * 100}%`;
     };
-    const rainbow = () => { const r = range(); r.forEach((i, k) => { px.colors[i] = hsvRgb((k / r.length) * 360, 100); }); changedPx(); };
-    const off = () => { for (const i of range()) px.colors[i] = [0, 0, 0]; changedPx(); };
+    scroller.addEventListener('scroll', paintView, { passive: true });
+    const ro = new ResizeObserver(paintView);
+    ro.observe(scroller);
+    const mapTo = e => {
+      const r = map.getBoundingClientRect();
+      const f = clamp((e.clientX - r.left) / r.width, 0, 1);
+      scroller.scrollLeft = f * scroller.scrollWidth - scroller.clientWidth / 2;
+    };
+    map.addEventListener('pointerdown', e => { map.setPointerCapture(e.pointerId); mapTo(e); });
+    map.addEventListener('pointermove', e => { if (map.hasPointerCapture(e.pointerId)) mapTo(e); });
 
-    const motion = segmented(MOTIONS, px.transition, id => { px.transition = id; speedWrap.hidden = id === 1; dirWrap.hidden = !(id === 2 || id === 4); changedPx(); }, { label: 'Motion', cls: 'seg-wrap' });
+    function fill() {
+      const c = draft.brushA;
+      for (const i of targets()) px.colors[i] = [...c];
+      changedPx(`Filled ${scopeText()}`);
+    }
+    const gradient = () => {
+      const a = draft.brushA, b = draft.brushB, r = targets(), L = Math.max(1, r.length - 1);
+      r.forEach((i, k) => { const t = k / L; px.colors[i] = a.map((v, j) => Math.round(v + (b[j] - v) * t)); });
+      changedPx(`Gradient across ${scopeText()}`);
+    };
+    const rainbow = () => { const r = targets(); r.forEach((i, k) => { px.colors[i] = hsvRgb((k / r.length) * 360, 100); }); changedPx(`Rainbow across ${scopeText()}`); };
+    const off = () => { for (const i of targets()) px.colors[i] = [0, 0, 0]; changedPx(`Turned off ${scopeText()}`); };
+    const pick = () => {
+      if (!sel) { toast('Select an LED first'); return; }
+      const c = px.colors[sel[0]];
+      draft.brushA = [...c]; brushA.set(c); saveDraft(); paintSwatchState();
+      toast(`Brush set to ${rgbHex(c).toUpperCase()}`);
+    };
+
     const speed = slider({ label: 'Motion speed', min: 1, max: 100, value: px.speed, onInput: v => { px.speed = v; saveDraft(); sendLive(); } });
-    const speedWrap = h('div', speed);
-    speedWrap.hidden = px.transition === 1;
     const dirSeg = segmented(DIRS, px.dir ? 1 : 0, id => { px.dir = id; changedPx(); }, { label: 'Direction' });
-    const dirWrap = h('div.field-wrap', h('span.field-label', 'Direction'), dirSeg);
-    dirWrap.hidden = !(px.transition === 2 || px.transition === 4);
-
+    const dirWrap = h('div.field-wrap', h('span.field-label', 'Direction'), dirSeg, h('small.hint', 'Forward runs from LED 1 towards the far end.'));
+    const motion = segmented(MOTIONS, px.transition, id => { px.transition = id; paintMotion(); changedPx(); }, { label: 'Motion', cls: 'seg-wrap' });
+    const paintMotion = () => {
+      speed.hidden = px.transition === 1;
+      dirWrap.hidden = !(px.transition === 2 || px.transition === 4);
+    };
+    paintMotion();
+    paintSwatchState();
     paintCells();
+    requestAnimationFrame(() => {
+      if (flip()) scroller.scrollLeft = scroller.scrollWidth;   // LED 1 (controller end) in view first
+      paintView();
+    });
+
     return {
-      el: h('div.stack',
-        h('p.hint', 'Drag across the LEDs to select a stretch. With nothing selected, tools paint the whole bar. Changes show on the bar as you go.'),
-        grid,
-        h('div.sel-row', selText, h('button.btn.btn-small', { type: 'button', onclick: () => { sel = null; paintCells(); } }, 'Select whole bar')),
-        h('div.paint-tools',
-          h('label.colour-field', colA, h('span', 'Colour')),
-          h('label.colour-field', colB, h('span', 'Second')),
-          h('div.btn-row',
-            h('button.btn', { type: 'button', onclick: fill }, 'Fill'),
-            h('button.btn', { type: 'button', onclick: gradient }, 'Gradient'),
-            h('button.btn', { type: 'button', onclick: rainbow }, 'Rainbow'),
-            h('button.btn', { type: 'button', onclick: off }, 'Off'))),
-        h('h2.section-title', 'Motion'),
-        motion,
-        speedWrap,
-        dirWrap,
-        h('p.hint', 'Forward runs from LED 1 towards the far end.'),
-        h('button.btn.btn-primary.wide', { type: 'button', onclick: async () => {
-          const name = await promptSheet({ title: 'Save as scene', label: 'Name', value: `Scene ${store.scenes.filter(s => s.deviceType === TYPE).length + 1}` });
-          if (!name) return;
-          addScene(name, TYPE, px);
-          toast(`Saved “${name}” to Scenes`);
-        } }, 'Save as scene')),
+      el: h('div.stack-lg',
+        h('section.card.paint-card',
+          h('div.card-head', h('div.sub-text', h('h3.sub-title', 'LEDs'), selText), h('div.btn-row', allBtn, clearBtn)),
+          ends,
+          scroller,
+          map),
+        h('div.paint-grid',
+          h('section.card.paint-tools',
+            h('div.card-head', h('h3.sub-title', 'Brush'), h('button.link-btn', { type: 'button', onclick: pick }, 'Pick from LED')),
+            h('div.colour-pair', brushA, brushB),
+            h('div.swatches.swatches-sm', quick),
+            h('div.tool-row',
+              h('button.btn.btn-primary', { type: 'button', onclick: fill }, 'Fill'),
+              h('button.btn', { type: 'button', onclick: gradient }, 'Gradient'),
+              h('button.btn', { type: 'button', onclick: rainbow }, 'Rainbow'),
+              h('button.btn', { type: 'button', onclick: off }, 'Off'))),
+          h('section.card',
+            h('div.card-head', h('h3.sub-title', 'Motion'), h('span.hint', 'Runs on the bar')),
+            motion,
+            speed,
+            dirWrap,
+            h('button.btn.wide', { type: 'button', onclick: async () => {
+              const name = await promptSheet({ title: 'Save as scene', label: 'Name', value: `Scene ${store.scenes.filter(s => s.deviceType === TYPE).length + 1}` });
+              if (!name) return;
+              addScene(name, TYPE, px);
+              toast(`Saved “${name}” to Scenes`);
+            } }, 'Save as scene')))),
       sync() {},
+      destroy() { ro.disconnect(); },
     };
   }
 
@@ -647,9 +1092,8 @@ export function render({ record, driver, ctx }) {
       prog.steps.push(last ? clone(last) : newStep());
       changed(true);
     } }, icon('plus', { size: 18 }), 'Add step');
-    const progThumb = h('canvas.fx-thumb.prog-thumb', { attrs: { 'aria-hidden': 'true' } });
+    const progThumb = h('canvas.tile-thumb.prog-thumb', { attrs: { 'aria-hidden': 'true' } });
     const progWrap = h('div.prog-preview', progThumb);
-    thumbs.add(progWrap, progThumb, () => prog);
     const sendLive = throttle(() => { if (current()?.kind === 'diy') applyNow(prog); }, 600);
 
     function changed(rebuild = false) {
@@ -661,14 +1105,12 @@ export function render({ record, driver, ctx }) {
 
     function stepRow(st, i) {
       const info = DIY_MODES[st.mode - 1] || DIY_MODES[0];
-      const thumb = h('canvas.fx-thumb', { attrs: { 'aria-hidden': 'true' } });
+      const thumb = h('canvas.tile-thumb', { attrs: { 'aria-hidden': 'true' } });
       const sel = h('select.field', { attrs: { 'aria-label': `Step ${i + 1} effect` }, onchange: e => { st.mode = Number(e.target.value); changed(true); } },
         DIY_MODES.map(dm => h('option', { value: dm.mode, selected: dm.mode === st.mode }, `${dm.mode}. ${dm.label}`)));
       const speed = slider({ label: 'Speed', min: 1, max: 100, value: st.speed, onInput: v => { st.speed = v; changed(); } });
-      const colour = (key, label) => h('label.colour-field',
-        h('input.colour-input', { type: 'color', value: rgbHex(st[key]), attrs: { 'aria-label': `Step ${i + 1} ${label}` }, oninput: e => { st[key] = hexRgb(e.target.value); changed(); } }),
-        h('span', label));
-      const dirBtn = info.dir ? h('button.btn.btn-small', { type: 'button', attrs: { 'aria-pressed': String(!!st.dir) }, onclick: () => { st.dir = st.dir ? 0 : 1; changed(true); } }, st.dir ? 'Reverse' : 'Forward') : null;
+      const colour = (key, label) => colourButton({ label, value: st[key], onChange: rgb => { st[key] = rgb; changed(); } });
+      const dirSeg = info.dir ? segmented(DIRS, st.dir ? 1 : 0, id => { st.dir = id; changed(); }, { label: `Step ${i + 1} direction` }) : null;
       const move = d => { const j = i + d; if (j < 0 || j >= prog.steps.length) return; [prog.steps[i], prog.steps[j]] = [prog.steps[j], prog.steps[i]]; changed(true); };
       const row = h('div.step-row',
         h('div.step-head',
@@ -680,7 +1122,8 @@ export function render({ record, driver, ctx }) {
         thumb,
         h('label.field-wrap', h('span.field-label', 'Effect'), sel),
         speed,
-        (info.fg || info.bg || dirBtn) ? h('div.colour-pair', info.fg ? colour('fg', 'Foreground') : null, info.bg ? colour('bg', 'Background') : null, dirBtn) : null);
+        (info.fg || info.bg) ? h('div.colour-pair', info.fg ? colour('fg', 'Foreground') : null, info.bg ? colour('bg', 'Background') : null) : null,
+        dirSeg);
       thumbs.add(row, thumb, () => ({ kind: 'diy', steps: [st] }));
       return row;
     }
@@ -689,29 +1132,30 @@ export function render({ record, driver, ctx }) {
       thumbs.clear();
       thumbs.add(progWrap, progThumb, () => prog);
       list.replaceChildren(...prog.steps.map(stepRow));
-      if (!prog.steps.length) list.append(h('p.empty-note', 'No steps yet. Add one to start.'));
+      if (!prog.steps.length) list.append(empty('plus', 'No steps yet', 'Add a step to start building a programme.'));
       count.textContent = `${prog.steps.length} of 32 steps`;
       addBtn.disabled = prog.steps.length >= 32;
     }
     build();
     return {
-      el: h('div.stack',
-        h('p.hint', 'Build a sequence of up to 32 effects. “Save to bar” stores it on the bar, which then plays the steps in order by itself.'),
-        progWrap,
-        h('div.sel-row', count, addBtn),
-        list,
-        h('div.btn-row',
-          h('button.btn.btn-primary', { type: 'button', onclick: () => {
-            if (!prog.steps.length) { toast('Add a step first'); return; }
-            applyNow(prog); toast('Programme sent to the bar');
-          } }, 'Save to bar'),
-          h('button.btn', { type: 'button', onclick: async () => {
-            if (!prog.steps.length) { toast('Add a step first'); return; }
-            const name = await promptSheet({ title: 'Save as scene', label: 'Name', value: `Programme ${store.scenes.filter(s => s.deviceType === TYPE && s.mode.kind === 'diy').length + 1}` });
-            if (!name) return;
-            addScene(name, TYPE, prog);
-            toast(`Saved “${name}” to Scenes`);
-          } }, 'Save as scene'))),
+      el: h('div.stack-lg',
+        h('section.card',
+          h('div.card-head', h('div.sub-text', h('h3.sub-title', 'Programme'), count), addBtn),
+          h('p.hint', '“Save to bar” stores the steps on the bar, which then plays them in order by itself, even with this app closed.'),
+          progWrap,
+          h('div.btn-row',
+            h('button.btn.btn-primary', { type: 'button', onclick: () => {
+              if (!prog.steps.length) { toast('Add a step first'); return; }
+              applyNow(prog); toast('Programme sent to the bar');
+            } }, 'Save to bar'),
+            h('button.btn', { type: 'button', onclick: async () => {
+              if (!prog.steps.length) { toast('Add a step first'); return; }
+              const name = await promptSheet({ title: 'Save as scene', label: 'Name', value: `Programme ${store.scenes.filter(s => s.deviceType === TYPE && s.mode.kind === 'diy').length + 1}` });
+              if (!name) return;
+              addScene(name, TYPE, prog);
+              toast(`Saved “${name}” to Scenes`);
+            } }, 'Save as scene'))),
+        list),
       sync() {},
       destroy: () => thumbs.destroy(),
     };
@@ -736,6 +1180,7 @@ export function render({ record, driver, ctx }) {
       order.replaceChildren(...(c.rgbw ? ORDER_RGBW : ORDER_RGB).map((name, i) => h('option', { value: i, selected: i === c.orderId }, name)));
     };
     const note = h('p.hint');
+    const writeBtn = h('button.btn', { type: 'button' }, 'Write to bar');
     const check = () => {
       const msgs = [];
       if (c.pixels * c.segments > STRIP_LIMITS.total) msgs.push(`LEDs × segments must be ≤ ${STRIP_LIMITS.total}.`);
@@ -748,10 +1193,10 @@ export function render({ record, driver, ctx }) {
     const status = h('span.hint', driver.config ? 'Read from the bar.' : 'Not read from the bar yet.');
     const paint = () => { px.input.value = c.pixels; seg.input.value = c.segments; mpx.input.value = c.musicPixels; mseg.input.value = c.musicSegments; fillSelects(); check(); };
     const readBtn = h('button.btn.btn-small', { type: 'button', onclick: async () => {
-      try { Object.assign(c, await driver.readConfig()); status.textContent = 'Read from the bar.'; paint(); }
+      try { Object.assign(c, await driver.readConfig()); status.textContent = 'Read from the bar.'; paint(); paintDevice(); }
       catch (err) { toast(`Couldn’t read: ${err?.message || err}`, { kind: 'err' }); }
     } }, 'Read from bar');
-    const writeBtn = h('button.btn', { type: 'button', onclick: async () => {
+    writeBtn.addEventListener('click', async () => {
       if (!check()) return;
       const ok = await confirmSheet({ title: 'Write strip setup?', text: `${c.pixels} LEDs × ${c.segments}, ${(c.rgbw ? IC_RGBW : IC_RGB)[c.icId] || 'chip ' + c.icId}, ${(c.rgbw ? ORDER_RGBW : ORDER_RGB)[c.orderId]}. Wrong values can make the bar show nothing or the wrong colours. Reconnect or power-cycle the bar afterwards.`, ok: 'Write' });
       if (!ok) return;
@@ -759,7 +1204,7 @@ export function render({ record, driver, ctx }) {
         await driver.writeConfig({ pixels: c.pixels, segments: c.segments, ic: c.icId, order: c.orderId, musicPixels: c.musicPixels, musicSegments: c.musicSegments });
         toast('Written. Reconnect or power-cycle the bar to apply.');
       } catch (err) { toast(`Couldn’t write: ${err?.message || err}`, { kind: 'err' }); }
-    } }, 'Write to bar');
+    });
     paint();
     return {
       el: h('details.advanced',
@@ -810,14 +1255,13 @@ export function render({ record, driver, ctx }) {
         } }, h('span', p.label), h('small.hint', p.what))),
       ] : []));
     };
-    // Strip setup (63 read / 62 write) and clock.
     const strip = stripSetup();
     const extrasBox = h('pre.readout', 'Not read yet.');
     const readExtras = async () => {
       extrasBox.textContent = 'Reading…';
       try {
         const x = await driver.readExtras();
-        const hx = a => a ? a.map(b => b.toString(16).padStart(2, '0')).join(' ') : 'no reply';
+        const hx = a => (a ? a.map(b => b.toString(16).padStart(2, '0')).join(' ') : 'no reply');
         extrasBox.textContent = [
           `music      ${x.music ? JSON.stringify(x.music) : 'no reply'}`,
           `two-colour ${x.settled ? JSON.stringify(x.settled) : 'no reply'}`,
@@ -834,37 +1278,38 @@ export function render({ record, driver, ctx }) {
     }
     paintLog(); paintState(); paintProbes();
 
+    const group = (title2, ...kids) => h('section.group', h('h3.group-title', title2), h('div.group-body', ...kids));
     const sh = sheet({
-      title: 'Device settings',
+      title: `${record.name} settings`,
       onClose: () => { sheetOffs.forEach(f => f()); },
-      content: h('div.stack',
-        h('label.field-wrap', h('span.field-label', 'Name'), nameIn),
-        h('label.field-wrap', h('span.field-label', 'Room'), roomIn, h('datalist', { id: listId }, rooms().map(r => h('option', { value: r })))),
-        toggle({ label: 'LED 1 on the right', hint: 'Turn on if the controller end of the bar is on your right.', checked: s.flip, onChange: v => {
-          s.flip = v; save(); renderer.flip = v; showPanel();
-        } }),
-        h('label.field-wrap', h('span.field-label', 'Disconnect when idle'), idle, h('small.hint', 'Frees the bar so a flatmate’s phone can connect.')),
-        strip.el,
-        h('div.btn-row',
-          h('button.btn', { type: 'button', onclick: async () => {
-            try { const d = await driver.syncClock(); toast(`Bar clock set to ${d.toLocaleTimeString()}`); } catch (err) { toast(`Couldn’t set the clock: ${err?.message || err}`, { kind: 'err' }); }
-          } }, 'Sync clock'),
-          h('button.btn', { type: 'button', onclick: () => { sh.close(); ctx.navigate('#/settings'); } }, icon('share', { size: 18 }), 'Share with flatmates'),
-          driver.status === 'connected' ? h('button.btn', { type: 'button', onclick: () => { driver.disconnect(); sh.close(); } }, 'Disconnect') : null),
-        h('details.advanced',
-          h('summary', 'Advanced'),
-          h('div.stack',
-            h('h3', 'Bar state'), stateBox,
-            h('div.log-head', h('h3', 'Other bar settings'), h('button.btn.btn-small', { type: 'button', onclick: readExtras }, 'Read')),
-            h('p.hint', 'Power-on behaviour, remote pairing and timers are read-only here: the app’s byte layouts for them aren’t fully known yet.'),
-            extrasBox,
-            h('div.log-head', h('h3', 'Log'), h('button.btn.btn-small', { type: 'button', onclick: () => copyText(logBox.textContent) }, icon('copy', { size: 16 }), 'Copy')),
-            logBox,
-            toggle({ label: 'Experimental commands', hint: 'Show probe buttons for unverified commands.', checked: s.experimental, onChange: v => { s.experimental = v; save(); paintProbes(); } }),
-            probeBox)),
+      content: h('div.stack-lg',
+        group('General',
+          h('label.field-wrap', h('span.field-label', 'Name'), nameIn),
+          h('label.field-wrap', h('span.field-label', 'Room'), roomIn, h('datalist', { id: listId }, rooms().map(r => h('option', { value: r })))),
+          toggle({ label: 'LED 1 on the right', hint: 'Turn on if the controller end of the bar is on your right. Previews and the painter follow this.', checked: s.flip, onChange: v => {
+            s.flip = v; save(); renderer.flip = v; paintEnds(); showPanel(); paintDevice(); paintFavs(); paintRecent();
+          } })),
+        group('Connection',
+          h('label.field-wrap', h('span.field-label', 'Disconnect when idle'), idle, h('small.hint', 'Frees the bar so a flatmate’s phone can connect.')),
+          h('div.btn-row',
+            h('button.btn', { type: 'button', onclick: needConn(async () => { const d = await driver.syncClock(); toast(`Bar clock set to ${d.toLocaleTimeString()}`); }) }, icon('clock', { size: 18 }), 'Sync clock'),
+            h('button.btn', { type: 'button', onclick: () => { sh.close(); ctx.navigate('#/settings'); } }, icon('share', { size: 18 }), 'Share with flatmates'),
+            driver.status === 'connected' ? h('button.btn', { type: 'button', onclick: () => { driver.disconnect(); sh.close(); } }, 'Disconnect') : null)),
+        group('Hardware', strip.el,
+          h('details.advanced',
+            h('summary', 'Advanced'),
+            h('div.stack',
+              h('h3', 'Bar state'), stateBox,
+              h('div.log-head', h('h3', 'Other bar settings'), h('button.btn.btn-small', { type: 'button', onclick: readExtras }, 'Read')),
+              h('p.hint', 'Power-on behaviour, remote pairing and timers are read-only here: their byte layouts aren’t fully known yet.'),
+              extrasBox,
+              h('div.log-head', h('h3', 'Log'), h('button.btn.btn-small', { type: 'button', onclick: () => copyText(logBox.textContent) }, icon('copy', { size: 16 }), 'Copy')),
+              logBox,
+              toggle({ label: 'Experimental commands', hint: 'Show probe buttons for unverified commands.', checked: s.experimental, onChange: v => { s.experimental = v; save(); paintProbes(); } }),
+              probeBox))),
         h('button.btn.btn-danger.wide', { type: 'button', onclick: async () => {
           sh.close();
-          if (await confirmSheet({ title: `Forget ${record.name}?`, text: 'It will be removed from this phone along with its favourites. Saved scenes stay.', ok: 'Forget', danger: true })) {
+          if (await confirmSheet({ title: `Forget ${record.name}?`, text: 'It will be removed from this device along with its favourites. Saved scenes stay.', ok: 'Forget', danger: true })) {
             ctx.forget(record.id);
             ctx.navigate('#/');
           }
@@ -873,32 +1318,39 @@ export function render({ record, driver, ctx }) {
   }
 
   /* ---------- live preview loop ---------- */
-  let raf = 0, srcKey = '', src = null, buf = null;
+  let raf = 0, srcKey = '', src = null, buf = null, lastNow = 0;
   function frame(ts) {
     const st = driver.state || {};
     const count = n();
     const k = modeKey(st.mode) + count;
     if (k !== srcKey) { srcKey = k; src = st.mode ? makeSource(st.mode, { n: count, audio }) : null; buf = new Float32Array(count * 3); }
-    if (src) src(ts / 1000, buf); else buf.fill(0);
+    const t = reduceMotion.matches ? 1.3 : ts / 1000;
+    if (src) src(t, buf); else buf.fill(0);
     const g = st.on ? (st.brightness ?? 100) / 100 : 0;
     if (g !== 1) for (let i = 0; i < buf.length; i++) buf[i] *= g;
     renderer.draw(buf);
+    if (nowThumb && nowThumb.isConnected && ts - lastNow > 100) { lastNow = ts; drawThumb(nowThumb, buf, flip()); }
     raf = requestAnimationFrame(frame);
   }
 
   /* ---------- wiring ---------- */
-  on(driver, 'state', () => { syncDraftFromState(); updateHeader(); panel?.sync?.(); });
+  on(driver, 'state', () => { syncDraftFromState(); updateHeader(); paintNow(); markChips(); panel?.sync?.(); });
   on(driver, 'status', updateHeader);
+  on(driver, 'barstate', paintDevice);
   on(ctx.app, 'change', updateHeader);
 
   updateHeader();
   showPanel();
+  paintNow();
+  paintFavs();
+  paintRecent();
   raf = requestAnimationFrame(frame);
 
   return {
     el,
     destroy() {
       cancelAnimationFrame(raf);
+      clearTimeout(recentTimer);
       panel?.destroy?.();
       offs.forEach(f => f());
     },
@@ -906,26 +1358,12 @@ export function render({ record, driver, ctx }) {
 }
 
 /* ---------- helpers ---------- */
-function swatchBg(sw = []) {
-  if (!sw.length) return 'var(--raised)';
-  if (sw.length === 1) return sw[0];
-  return `linear-gradient(90deg, ${sw.map((c, i) => `${c} ${Math.round((i / (sw.length - 1)) * 100)}%`).join(', ')})`;
-}
-
-/** A representative still of any mode, for saved-scene thumbnails. */
+/** A representative still of any mode, for chips and thumbnails. */
 function stillFrame(mode, n = 73) {
   const out = new Float32Array(n * 3);
   try { makeSource(mode, { n })(1.3, out); } catch { /* leave dark */ }
   return out;
 }
-
-function pixelsFrame(colors) {
-  const out = new Float32Array(colors.length * 3);
-  colors.forEach((c, i) => { out[i * 3] = srgbToLinear(c[0]); out[i * 3 + 1] = srgbToLinear(c[1]); out[i * 3 + 2] = srgbToLinear(c[2]); });
-  return out;
-}
-// Frames are "byte/255" per spec (the LED byte is already linear PWM), so no gamma here.
-function srgbToLinear(v) { return v / 255; }
 
 function colourName({ h, s }) {
   if (s < 8) return 'White';

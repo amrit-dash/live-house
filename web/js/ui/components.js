@@ -63,6 +63,20 @@ const ICONS = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/>',
   swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  scenes: '<rect x="3" y="4" width="8" height="7" rx="2"/><rect x="13" y="4" width="8" height="7" rx="2"/><rect x="3" y="13" width="8" height="7" rx="2"/><rect x="13" y="13" width="8" height="7" rx="2"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.3-1.7-.4-1 .2-2.3 1.4-2.3H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/>',
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  brush: '<path d="M14.5 4.5l5 5L11 18l-5-5z"/><path d="M6 13l-2.2 2.2a2.6 2.6 0 0 0 0 3.6l.4.4a2.6 2.6 0 0 0 3.6 0L10 17"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v3.5h3.5"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-3.5h-3.5"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 8v.01"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  history: '<path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/><path d="M12 8v4.5l3 1.5"/>',
+  play: '<path d="M8 5.5v13l10-6.5z"/>',
+  bluetooth: '<path d="M7 7l10 10-5 4V3l5 4L7 17"/>',
 };
 export function icon(name, { size = 20, filled = false } = {}) {
   const span = document.createElement('span');
@@ -123,6 +137,127 @@ export function powerButton(on, onToggle, { label = 'Power', small = false } = {
 export function toggle({ label, checked, onChange, hint }) {
   const input = h('input', { type: 'checkbox', checked: !!checked, attrs: { role: 'switch' }, onchange: e => onChange(e.target.checked) });
   return h('label.row.toggle-row', h('span.row-text', h('span', label), hint ? h('small.hint', hint) : null), h('span.switch', input, h('span.switch-ui')));
+}
+
+/* ---------- hue / saturation pad ---------- */
+/** 2-D picker: x = hue 0-360, y = saturation (top 100 → bottom 0). onInput({h, s}) while dragging. */
+export function hsPad({ h: hue = 0, s: sat = 100, onInput, label = 'Hue and saturation' }) {
+  const canvas = h('canvas.hs-canvas', { attrs: { 'aria-hidden': 'true' } });
+  const knob = h('span.hs-knob');
+  const el = h('div.hs-pad', { tabIndex: 0, attrs: { role: 'slider', 'aria-label': label } }, canvas, knob);
+  let cur = { h: hue, s: sat };
+  const draw = () => {
+    const r = el.getBoundingClientRect();
+    const dpr = Math.min(2, devicePixelRatio || 1), w = Math.max(1, Math.round(r.width * dpr)), ht = Math.max(1, Math.round(r.height * dpr));
+    if (canvas.width === w && canvas.height === ht) return;
+    canvas.width = w; canvas.height = ht;
+    const c = canvas.getContext('2d');
+    const gx = c.createLinearGradient(0, 0, w, 0);
+    for (let i = 0; i <= 6; i++) gx.addColorStop(i / 6, `hsl(${i * 60} 100% 50%)`);
+    c.fillStyle = gx; c.fillRect(0, 0, w, ht);
+    const gy = c.createLinearGradient(0, 0, 0, ht);
+    gy.addColorStop(0, 'rgba(255,255,255,0)'); gy.addColorStop(1, 'rgba(255,255,255,1)');
+    c.fillStyle = gy; c.fillRect(0, 0, w, ht);
+  };
+  const paint = () => {
+    knob.style.left = `${(cur.h / 360) * 100}%`;
+    knob.style.top = `${(1 - cur.s / 100) * 100}%`;
+    knob.style.setProperty('--c', rgbHex(hsvRgb(cur.h, cur.s)));
+    el.setAttribute('aria-valuetext', `Hue ${Math.round(cur.h)}°, saturation ${Math.round(cur.s)}%`);
+  };
+  const fromEvent = e => {
+    const r = el.getBoundingClientRect();
+    cur = { h: Math.round(clamp((e.clientX - r.left) / r.width, 0, 1) * 359), s: Math.round((1 - clamp((e.clientY - r.top) / r.height, 0, 1)) * 100) };
+    paint(); onInput?.(cur);
+  };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId); fromEvent(e); });
+  el.addEventListener('pointermove', e => { if (el.hasPointerCapture(e.pointerId)) fromEvent(e); });
+  el.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 10 : 2;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    cur = { h: (cur.h + d[0] + 360) % 360, s: clamp(cur.s + d[1], 0, 100) };
+    paint(); onInput?.(cur);
+  });
+  new ResizeObserver(draw).observe(el);
+  paint();
+  el.set = (v) => { cur = { h: v.h, s: v.s }; paint(); };
+  return el;
+}
+
+/* ---------- colour button + picker sheet ---------- */
+// Our own picker (no <input type=color>: it is unreliable inside app web views).
+export const PALETTE = [
+  [255, 147, 41], [255, 255, 255], [255, 0, 0], [255, 70, 0], [255, 150, 0], [255, 230, 0],
+  [120, 255, 0], [0, 255, 0], [0, 255, 140], [0, 220, 255], [0, 90, 255], [0, 0, 255],
+  [120, 0, 255], [200, 0, 255], [255, 0, 200], [255, 0, 90], [255, 120, 150], [0, 0, 0],
+];
+export function rgbHsv([r, g, b]) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let hh = 0;
+  if (d) {
+    if (max === r) hh = ((g - b) / d) % 6; else if (max === g) hh = (b - r) / d + 2; else hh = (r - g) / d + 4;
+    hh = (hh * 60 + 360) % 360;
+  }
+  return { h: Math.round(hh), s: max ? Math.round((d / max) * 100) : 0, v: Math.round((max / 255) * 100) };
+}
+
+/** Opens a picker sheet. onInput(rgb) fires live; resolves the final rgb (or null if cancelled). */
+export function pickColour({ title = 'Colour', value = [255, 255, 255], onInput, allowDim = true }) {
+  return new Promise(resolve => {
+    const start = [...value];
+    let hsv = rgbHsv(value);
+    if (hsv.v === 0) hsv = { h: hsv.h, s: hsv.s, v: allowDim ? 0 : 100 };
+    let done = false;
+    const preview = h('span.pick-preview');
+    const hexIn = h('input.field.hex-field', { type: 'text', value: rgbHex(value), attrs: { 'aria-label': 'Hex colour', spellcheck: 'false', autocomplete: 'off', inputmode: 'text', maxlength: 7 } });
+    const current = () => hsvRgb(hsv.h, hsv.s, hsv.v);
+    const emit = (fromHex = false) => {
+      const rgb = current();
+      preview.style.setProperty('--c', rgbHex(rgb));
+      if (!fromHex) hexIn.value = rgbHex(rgb);
+      onInput?.(rgb);
+    };
+    const pad = hsPad({ h: hsv.h, s: hsv.s, onInput: v => { hsv = { ...hsv, ...v, v: hsv.v || 100 }; val.set(hsv.v); emit(); } });
+    const val = slider({ label: 'Level', min: 0, max: 100, value: hsv.v, format: v => `${v}%`, cls: 'slider-level', onInput: v => { hsv.v = v; emit(); } });
+    hexIn.addEventListener('input', () => {
+      const m = hexIn.value.trim().match(/^#?([0-9a-f]{6})$/i);
+      if (!m) return;
+      hsv = rgbHsv(hexRgb('#' + m[1])); pad.set(hsv); val.set(hsv.v); emit(true);
+    });
+    const sw = h('div.pick-swatches', PALETTE.map(c => h('button.swatch-btn', {
+      type: 'button', style: { '--c': rgbHex(c) }, attrs: { 'aria-label': rgbHex(c) },
+      onclick: () => { hsv = rgbHsv(c); pad.set(hsv); val.set(hsv.v); emit(); },
+    })));
+    const s = sheet({
+      title,
+      onClose: () => { if (!done) { onInput?.(start); resolve(null); } },
+      content: h('div.stack.picker', h('div.pick-top', preview, hexIn), pad, allowDim ? val : null, sw),
+      actions: [
+        h('button.btn', { type: 'button', onclick: () => s.close() }, 'Cancel'),
+        h('button.btn.btn-primary', { type: 'button', onclick: () => { done = true; resolve(current()); s.close(); } }, 'Done'),
+      ],
+    });
+    emit();
+  });
+}
+
+/** Button that shows a colour and opens the picker. onChange(rgb, final) fires live and on Done. */
+export function colourButton({ label, value, onChange, allowDim = true, cls = '' }) {
+  let cur = [...value];
+  const sw = h('span.cb-swatch');
+  const txt = h('span.cb-label', label);
+  const b = h('button.colour-btn', { type: 'button', class: cls || null, attrs: { 'aria-label': `${label}: choose colour` } }, sw, txt);
+  const paint = () => { sw.style.setProperty('--c', rgbHex(cur)); b.title = `${label} ${rgbHex(cur)}`; };
+  b.addEventListener('click', async () => {
+    const res = await pickColour({ title: label, value: cur, allowDim, onInput: rgb => { cur = rgb; paint(); onChange?.(rgb, false); } });
+    if (res) { cur = res; paint(); onChange?.(res, true); }
+  });
+  b.set = v => { cur = [...v]; paint(); };
+  b.get = () => [...cur];
+  paint();
+  return b;
 }
 
 /* ---------- chips ---------- */

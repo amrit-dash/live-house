@@ -780,7 +780,7 @@ function auroraTex(seed, n, e, out, p) {
   const bg = rgb01(p.colors[0]);
   for (let i = 0; i < n; i++) {
     const A = ringNoise(seed, i, n, e, 1, cur), C = ringNoise(seed, i, n, e, 2, cur), Vv = ringNoise(seed, i, n, e, 4, cur + 1);
-    const I = sstep(0.35, 0.75, A), edge = 4 * I * (1 - I), tip = sat(edge * 0.7 * sh + sstep(0.6, 0.85, Vv) * 0.6 * sh);
+    const I = 0.12 + 0.88 * sstep(0.2, 0.85, A), edge = 4 * I * (1 - I), tip = sat(edge * 0.7 * sh + sstep(0.6, 0.85, Vv) * 0.6 * sh);
     // body runs along the middle of the palette, edges/tips toward its last stop
     const x = 0.34 + 0.33 * C * Math.min(1, v) + (0.95 - 0.34) * tip;
     paletteInto(P8, Math.min(1, x), out, i, I);
@@ -803,8 +803,8 @@ function lavaTex(seed, n, e, out, p) {
     const tmp = [0, 0, 0];
     cycInto(blobs, x, tmp, 0, 0.95);
     for (let i = 0; i < n; i++) {
-      const d = cdist(i, c, n) / Math.max(1.5, hw);
-      if (d < 1) { const w = smooth(1 - d); add(out, i, tmp[0] * w, tmp[1] * w, tmp[2] * w); }
+      const d = cdist(i, c, n) / Math.max(2, hw * 1.3);
+      if (d < 1) { const w = 0.5 + 0.5 * Math.cos(Math.PI * d); add(out, i, tmp[0] * w, tmp[1] * w, tmp[2] * w); }
     }
   }
 }
@@ -861,36 +861,128 @@ function pickByte(v) {
   for (const b of RUN_BYTES) { const e = Math.abs(Math.log(runSpeed(b) / v)); if (e < err) { err = e; best = b; } }
   return best;
 }
+// Random director (motion 'random'): every cycle draws one move - a long run one way, a run
+// back, a short sway, a slow drift or a pause (static hold) - with random length, speed and
+// direction, eased in and out with slow-byte steps, and never the same move twice in a row.
+const MOVES = ['run', 'back', 'sway', 'drift', 'pause'];
+const MOVE_W = [0.32, 0.2, 0.16, 0.2, 0.12];
+function moveOf(seed, c, prevType = null) {
+  for (let k = 0; k < 4; k++) {
+    let u = rand(seed, c * 7 + k, 61), i = 0;
+    while (i < MOVES.length - 1 && u >= MOVE_W[i]) { u -= MOVE_W[i]; i++; }
+    if (MOVES[i] !== prevType) return MOVES[i];
+  }
+  return prevType === 'drift' ? 'run' : 'drift';
+}
+const sendCap = 0.45;   // s: segments (live.js segmentsInto) move between sends, so send at least this often
+/** Split a segment into sends of at most sendCap seconds (whole steps each). */
+function chunk(list) {
+  const out = [];
+  for (const g of list) {
+    if (!g.steps) {
+      const parts = Math.max(1, Math.ceil(g.hold / sendCap));
+      for (let k = 0; k < parts; k++) out.push({ ...g, hold: g.hold / parts });
+      continue;
+    }
+    const per = Math.max(1, Math.floor(sendCap * runSpeed(g.byte) - 0.5));
+    for (let left = g.steps; left > 0; left -= per) out.push({ ...g, steps: Math.min(per, left) });
+  }
+  return out;
+}
 export function flowCycle(id, p, speed = 50, c = 0, seed = liveSeed(id)) {
   const f = FLOW[id];
-  if (f.mode !== 2) return [{ dir: 0, byte: Math.round(5 + 0.75 * (p?.twinkle ?? 40)), steps: 0, hold: 4 }];
-  const v = f.v50 * speedK(speed), fast = pickByte(v), slow = pickByte(v / 2.2);
-  const motion = p?.motion || 'sway';
+  if (f.mode !== 2) return chunk([{ dir: 0, byte: Math.round(5 + 0.75 * (p?.twinkle ?? 40)), steps: 0, hold: 4 }]);
+  const v = f.v50 * speedK(speed), fast = pickByte(v), slow = pickByte(v / 2.2), crawl = pickByte(v / 4);
+  const motion = p?.motion || 'random';
   if (motion === 'up' || motion === 'down') {
     const dir = motion === 'up' ? 1 : -1;
-    return [{ dir, byte: fast, steps: Math.max(2, Math.round(runSpeed(fast) * 4)) }];
+    return chunk([{ dir, byte: fast, steps: Math.max(2, Math.round(runSpeed(fast) * 4)) }]);
   }
+  if (motion === 'still') return chunk([{ dir: 0, still: true, byte: 0, steps: 0, hold: 4 }]);
   if (motion === 'tide') {
     const inn = Math.max(3, Math.round(runSpeed(fast) * (2.2 + 1.6 * rand(seed, c, 41))));
     const back = Math.max(1, Math.round(inn * (0.45 + 0.25 * rand(seed, c, 42))));
     const d = (p?.dir ? -1 : 1);
-    return [{ dir: d, byte: fast, steps: inn - 1 }, { dir: d, byte: slow, steps: 1 }, { dir: -d, byte: slow, steps: back }];
+    return chunk([{ dir: d, byte: fast, steps: inn - 1 }, { dir: d, byte: slow, steps: 1 }, { dir: -d, byte: slow, steps: back }]);
   }
-  // sway: amplitude from p.sway (0-100), varied a little per cycle; symmetric, so no net drift
   const amt = (p?.sway ?? 45) / 100;
-  const A = Math.max(1, Math.round((1 + 7 * amt) * (0.75 + 0.5 * rand(seed, c, 43))));
-  const half = d => (A >= 3 ? [{ dir: d, byte: fast, steps: A - 1 }, { dir: d, byte: slow, steps: 1 }] : [{ dir: d, byte: slow, steps: A }]);
-  const d0 = c % 2 ? -1 : 1;
-  return [...half(d0), ...half(-d0)];
+  const swing = (d, A) => (A >= 3 ? [{ dir: d, byte: fast, steps: A - 1 }, { dir: d, byte: slow, steps: 1 }] : [{ dir: d, byte: slow, steps: A }]);
+  if (motion === 'sway') {
+    const A = Math.max(1, Math.round((1 + 7 * amt) * (0.75 + 0.5 * rand(seed, c, 43))));
+    const d0 = c % 2 ? -1 : 1;
+    return chunk([...swing(d0, A), ...swing(-d0, A)]);
+  }
+  // random director
+  const R = 0.3 + 1.4 * ((p?.randomness ?? 60) / 100);         // spread of lengths
+  const r = j => rand(seed, c, 70 + j);
+  const prev = c > 0 ? moveOf(seed, c - 1) : null, type = moveOf(seed, c, prev);
+  const d = r(1) < 0.5 ? -1 : 1;
+  const ease = (dir, byte, steps) => (steps >= 4
+    ? [{ dir, byte: slow, steps: 1 }, { dir, byte, steps: steps - 2 }, { dir, byte: slow, steps: 1 }]
+    : [{ dir, byte: slow, steps }]);
+  switch (type) {
+    case 'run': {
+      const by = r(2) < 0.35 ? pickByte(v * 1.8) : fast;
+      return chunk(ease(d, by, Math.max(4, Math.round(runSpeed(by) * (1.5 + 3 * R * r(3))))));
+    }
+    case 'back':
+      return chunk(ease(-d, slow, Math.max(2, Math.round(runSpeed(slow) * (1 + 2 * R * r(3))))));
+    case 'sway': {
+      const A = Math.max(2, Math.round(2 + 4 * amt * (0.6 + 0.8 * r(4))));
+      const out = [];
+      for (let k = 0; k < 1 + Math.floor(r(5) * 2); k++) out.push(...swing(k % 2 ? -d : d, A), ...swing(k % 2 ? d : -d, A));
+      return chunk(out);
+    }
+    case 'drift':
+      return chunk([{ dir: d, byte: crawl, steps: Math.max(1, Math.round(runSpeed(crawl) * (1.5 + 2.5 * R * r(6)))) }]);
+    default:
+      return chunk([{ dir: 0, still: true, byte: 0, steps: 0, hold: 0.8 + 2.2 * R * r(7) }]);
+  }
 }
 /** Segment length in seconds. */
 export const segSeconds = seg => (seg.steps ? (seg.steps + 0.5) / runSpeed(seg.byte) : seg.hold || 4);
+
+// ---- travelling segments ----
+// Colour segments (tongues, crests, comets) that spawn at random spots, travel their own way
+// at their own speed relative to the scrolling texture, grow and fade, and pass through each
+// other (per-channel max). They are baked into every send, which happens at least every
+// sendCap s, so a segment moves at most ~0.5 LED between sends; soft raised-cosine edges at
+// least 4 LEDs wide keep that a small change. p.segments lanes, p.spawn rate, p.segSpeed
+// (max LEDs/s relative), p.segLength (half-width), colours from the top half of the palette.
+export function segmentsInto(seed, n, t, p, out) {
+  const lanes = Math.round(p?.segments ?? 0);
+  if (!lanes) return out;
+  const cyc = p.cyclic, P8 = cyc ? null : palOf(p.colors);
+  const slot = 9 - 7 * ((p.spawn ?? 40) / 100), vmax = 0.25 + 1.0 * ((p.segSpeed ?? 40) / 100), L = 4 + 8 * ((p.segLength ?? 40) / 100);
+  const tmp = [0, 0, 0];
+  for (let lane = 0; lane < lanes; lane++) {
+    events(seed + 991, lane, t, slot, 0.75, 12, (age, k) => {
+      const life = 5 + 6 * ev(seed + 991, lane, k, 0);
+      if (age >= life) return;
+      const dir = ev(seed + 991, lane, k, 1) < 0.5 ? -1 : 1, sp = vmax * (0.35 + 0.65 * ev(seed + 991, lane, k, 2));
+      const c = ev(seed + 991, lane, k, 3) * n + dir * sp * age;
+      const hw = L * (0.75 + 0.5 * ev(seed + 991, lane, k, 4)) * (0.55 + 0.45 * sstep(0, 1.5, age));
+      const env = sstep(0, 1.6, age) * (1 - sstep(life - 2, life, age)) * (0.6 + 0.4 * ev(seed + 991, lane, k, 5));
+      const x = 0.55 + 0.45 * ev(seed + 991, lane, k, 6);
+      tmp[0] = tmp[1] = tmp[2] = 0;
+      if (cyc) cycInto(p.colors, ev(seed + 991, lane, k, 6), tmp, 0); else paletteInto(P8, x, tmp, 0);
+      for (let i = 0; i < n; i++) {
+        const dd = cdist(i, c, n) / hw;
+        if (dd >= 1) continue;
+        const w = env * (0.5 + 0.5 * Math.cos(Math.PI * dd));
+        const o = i * 3;
+        out[o] = Math.max(out[o], tmp[0] * w); out[o + 1] = Math.max(out[o + 1], tmp[1] * w); out[o + 2] = Math.max(out[o + 2], tmp[2] * w);
+      }
+    });
+  }
+  return out;
+}
 
 /**
  * Texture for epoch position x (real): integer x = that epoch's texture; the fractional part
  * cross-fades to the next one. p = resolved scene params.
  */
-export function flowTexture(id, x, { n = 73, seed = liveSeed(id), p = resolveParams(id) } = {}, out = new Float32Array(n * 3)) {
+export function flowTexture(id, x, { n = 73, seed = liveSeed(id), p = resolveParams(id), t = null } = {}, out = new Float32Array(n * 3)) {
   const f = FLOW[id], e = Math.floor(x), a = new Float32Array(n * 3);
   out.fill(0);
   f.paint(seed >>> 0, n, e, out, p);
@@ -899,8 +991,10 @@ export function flowTexture(id, x, { n = 73, seed = liveSeed(id), p = resolvePar
     f.paint(seed >>> 0, n, e + 1, a, p);
     for (let o = 0; o < out.length; o++) out[o] = lerp(out[o], a[o], smooth(w));
   }
+  if (t != null && FLOW[id].mode === 2) segmentsInto(seed >>> 0, n, t, { ...p, cyclic: id === 'rainbow' }, out);
   // same 1-2-1 blur as streamed scenes (around the ring; not for single-LED stars), then contrast
-  if (f.mode === 2) {
+  // two passes (≈ 1-4-6-4-1): every scroll step then changes each LED only a little
+  if (f.mode === 2) for (let pass = 0; pass < 2; pass++) {
     for (let c = 0; c < 3; c++) {
       const first = out[c], lastV = out[(n - 1) * 3 + c];
       let prev = lastV;
@@ -1028,10 +1122,10 @@ export function quantize(frame, b, out, prev = null) {
  */
 function createFlowPreview(id, opts = {}) {
   const n = opts.n ?? 73, f = FLOW[id], seed = opts.seed ?? liveSeed(id), tex = new Float32Array(n * 3), p = opts.p, speed = opts.speed ?? 50;
-  let lastX = NaN, lastP = '', st = null;
+  let lastP = '', st = null, painted = '';
   return (tReal, tScene, out) => {
     const key = JSON.stringify(p) + speed;
-    if (!st || tReal < st.t0 || key !== lastP) st = { t0: tReal, c: 0, segs: flowCycle(id, p, speed, 0, seed), i: 0, pos: 0 };
+    if (!st || tReal < st.t0 || key !== lastP) { st = { t0: tReal, c: 0, segs: flowCycle(id, p, speed, 0, seed), i: 0, pos: 0 }; lastP = key; painted = ''; }
     // walk the same script the bar runs
     for (let guard = 0; guard < 500; guard++) {
       const seg = st.segs[st.i], d = segSeconds(seg);
@@ -1040,10 +1134,11 @@ function createFlowPreview(id, opts = {}) {
       if (++st.i >= st.segs.length) { st.i = 0; st.segs = flowCycle(id, p, speed, ++st.c, seed); }
     }
     const seg = st.segs[st.i];
-    const x = Math.round((tReal / flowPeriod(id, p)) * 20) / 20;
-    if (x !== lastX || key !== lastP) { flowTexture(id, x, { n, seed, p }, tex); lastX = x; lastP = key; }
+    // repaint once per send, as the bar gets it: texture evolution + segments at the send time
+    const sendKey = `${st.c}:${st.i}`;
+    if (sendKey !== painted) { flowTexture(id, st.t0 / flowPeriod(id, p), { n, seed, p, t: st.t0 }, tex); painted = sendKey; }
     if (f.mode === 2) {
-      const done = Math.min(seg.steps, Math.floor(runSpeed(seg.byte) * (tReal - st.t0)));
+      const done = seg.steps ? Math.min(seg.steps, Math.floor(runSpeed(seg.byte) * (tReal - st.t0))) : 0;
       flowRotate(tex, st.pos + seg.dir * done, 0, n, out);
     } else {
       out.set(tex);

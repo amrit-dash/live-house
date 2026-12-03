@@ -16,8 +16,16 @@ const DEPTH = { key: 'depth', label: 'Contrast', kind: 'slider', min: 0, max: 10
 // Motion of on-bar flow scenes (live.js flowCycle): the bar's running mode, steered by the app.
 const MOTION = (def, extra = []) => ({
   key: 'motion', label: 'Motion', kind: 'segmented', def, main: true,
-  options: [{ id: 'sway', label: 'Sway' }, ...extra, { id: 'up', label: 'Flow to LED 73' }, { id: 'down', label: 'Flow to LED 1' }],
+  options: [{ id: 'random', label: 'Random' }, { id: 'sway', label: 'Sway' }, ...extra, { id: 'up', label: 'Flow to LED 73' }, { id: 'down', label: 'Flow to LED 1' }, { id: 'still', label: 'Still' }],
 });
+const RANDOMNESS = { key: 'randomness', label: 'Randomness', kind: 'slider', min: 0, max: 100, def: 60, hint: 'Random motion: how long and varied each run, drift, sway or pause is' };
+// Travelling colour segments baked into the on-bar texture (live.js segmentsInto).
+const SEGMENTS = (def, label = 'Travelling segments') => [
+  { key: 'segments', label, kind: 'slider', min: 0, max: 8, def, main: true, hint: 'Patches that appear at random spots and travel their own way, passing through each other' },
+  { key: 'spawn', label: 'New segments', kind: 'slider', min: 1, max: 100, def: 40, hint: 'How often a new one appears' },
+  { key: 'segSpeed', label: 'Segment speed', kind: 'slider', min: 1, max: 100, def: 40 },
+  { key: 'segLength', label: 'Segment length', kind: 'slider', min: 1, max: 100, def: 40 },
+];
 const SWAY = (def = 45) => ({ key: 'sway', label: 'Sway amount', kind: 'slider', min: 1, max: 100, def, hint: 'How far it rocks each way (Sway motion)' });
 const CHANGE = (label, def) => ({ key: 'change', label, kind: 'slider', min: 4, max: 60, def, unit: 's', hint: 'How long the shapes take to morph into new ones' });
 
@@ -30,7 +38,7 @@ export const SCENE_PARAMS = {
       { key: 'size', label: 'Flame size', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'heat', label: 'Flame height', kind: 'slider', min: 1, max: 100, def: 55, hint: 'How far up the palette the tongues reach' },
       { key: 'embers', label: 'Ember glow', kind: 'slider', min: 0, max: 100, def: 40 },
-      MOTION('sway'), SWAY(40),
+      MOTION('random'), RANDOMNESS, SWAY(40), ...SEGMENTS(3, 'Wandering tongues'),
       CHANGE('Flames reshape over', 10),
       VARIATION, DEPTH,
     ],
@@ -42,7 +50,7 @@ export const SCENE_PARAMS = {
       { key: 'waves', label: 'Waves', kind: 'slider', min: 1, max: 8, def: 4, main: true },
       { key: 'length', label: 'Wave length', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'foam', label: 'Foam', kind: 'slider', min: 0, max: 100, def: 35 },
-      MOTION('tide', [{ id: 'tide', label: 'Roll in and back' }]), SWAY(60),
+      MOTION('random', [{ id: 'tide', label: 'Roll in and back' }]), RANDOMNESS, SWAY(60), ...SEGMENTS(2, 'Travelling crests'),
       { key: 'dir', label: 'Waves roll toward', kind: 'segmented', def: 1, options: [{ id: 0, label: 'LED 73' }, { id: 1, label: 'LED 1' }], hint: 'For Roll in and back' },
       CHANGE('Waves reshape over', 16),
       VARIATION, DEPTH,
@@ -54,7 +62,7 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'curtains', label: 'Curtains', kind: 'slider', min: 1, max: 5, def: 2, main: true },
       { key: 'shimmer', label: 'Coloured edges', kind: 'slider', min: 0, max: 100, def: 55, main: true },
-      MOTION('sway'), SWAY(70),
+      MOTION('random'), RANDOMNESS, SWAY(70), ...SEGMENTS(2, 'Drifting glows'),
       CHANGE('Curtains reshape over', 24),
       VARIATION, DEPTH,
     ],
@@ -64,7 +72,7 @@ export const SCENE_PARAMS = {
     cyclic: true,
     controls: [
       { key: 'bands', label: 'Repeats', kind: 'slider', min: 1, max: 4, def: 1, main: true },
-      MOTION('up'), SWAY(80), DEPTH,
+      MOTION('up'), RANDOMNESS, SWAY(80), ...SEGMENTS(0, 'Colour comets'), DEPTH,
     ],
   },
   lava: {
@@ -73,7 +81,7 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'blobs', label: 'Blobs', kind: 'slider', min: 2, max: 10, def: 5, main: true },
       { key: 'size', label: 'Blob size', kind: 'slider', min: 1, max: 100, def: 50, main: true },
-      MOTION('sway'), SWAY(55),
+      MOTION('random'), RANDOMNESS, SWAY(55), ...SEGMENTS(3, 'Wandering blobs'),
       CHANGE('Blobs reshape over', 22),
       VARIATION, DEPTH,
     ],
@@ -84,7 +92,7 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'beams', label: 'Sunbeams', kind: 'slider', min: 0, max: 8, def: 4, main: true },
       { key: 'leaves', label: 'Leaf density', kind: 'slider', min: 1, max: 100, def: 50, main: true },
-      MOTION('sway'), SWAY(30),
+      MOTION('random'), RANDOMNESS, SWAY(30), ...SEGMENTS(2, 'Moving sunbeams'),
       CHANGE('Light shifts over', 20),
       VARIATION, DEPTH,
     ],

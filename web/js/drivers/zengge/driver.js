@@ -532,14 +532,14 @@ export class ZenggeBar extends EventTarget {
 
   #flowPaint(s, seg) {
     if (s.stopped || !this.connected) return;
-    const n = s.n, mode = s.flow.mode;
-    flowTexture(s.id, (nowMs() - s.since) / 1000 / flowPeriod(s.id, s.p), { n, p: s.p }, s.tex);
-    flowRotate(s.tex, mode === TRANSITION.RUNNING ? s.pos : 0, 0, n, s.rot);
+    const n = s.n, mode = seg.still ? TRANSITION.STATIC : s.flow.mode, t = (nowMs() - s.since) / 1000;
+    flowTexture(s.id, t / flowPeriod(s.id, s.p), { n, p: s.p, t }, s.tex);
+    flowRotate(s.tex, s.flow.mode === TRANSITION.RUNNING ? s.pos : 0, 0, n, s.rot);
     quantize(s.rot, s.b, s.bytes, null);
     const colors = new Array(n);
     for (let i = 0; i < n; i++) colors[i] = [s.bytes[i * 3], s.bytes[i * 3 + 1], s.bytes[i * 3 + 2]];
     const dir = seg.dir < 0 ? 1 : 0;
-    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, mode), mode, seg.byte, dir)).then(
+    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, mode), mode, seg.still ? 0 : seg.byte, seg.still ? 0 : dir)).then(
       ok => { if (ok) s.frames++; else s.dropped++; },
       () => { if (!s.stopped && this.#stream === s) this.#stopStream(); },
     );

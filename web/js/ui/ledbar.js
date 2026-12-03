@@ -83,15 +83,25 @@ export function render({ record, driver, ctx }) {
   store.ui.recent ||= {};
   const recent = store.ui.recent[record.id] ||= [];
   const saveDraft = throttle(save, 500);
+  // Update drafts IN PLACE: open panels hold references to these objects, and replacing them left a
+  // panel editing a stale copy that then overwrote the live mode (e.g. an old sensitivity).
+  const put = (key, value) => {
+    const cur = draft[key];
+    if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
+      for (const k of Object.keys(cur)) delete cur[k];
+      Object.assign(cur, value);
+    } else draft[key] = value;
+  };
   const syncDraftFromState = () => {
     const m = driver.state?.mode;
     if (!m) return;
-    if (m.kind === 'colour') draft.colour = clone(m);
-    if (m.kind === 'effect') draft.effect = clone(m);
-    if (m.kind === 'music') draft.music = { display: 'strip', ...clone(m) };
-    if (m.kind === 'scene') draft.sceneSpeed = m.speed ?? draft.sceneSpeed;
-    if (m.kind === 'settled') draft.settled = clone(m);
-    if (m.kind === 'diy') draft.diy = clone(m);
+    if (m.kind === 'colour') put('colour', clone(m));
+    if (m.kind === 'effect') put('effect', clone(m));
+    if (m.kind === 'music') put('music', { display: 'strip', ...clone(m) });
+    if (m.kind === 'scene') { draft.sceneSpeed = m.speed ?? draft.sceneSpeed; if (m.style) draft.sceneStyles = { ...(draft.sceneStyles || {}), [m.id]: m.style }; }
+    if (m.kind === 'settled') put('settled', clone(m));
+    if (m.kind === 'diy') put('diy', clone(m));
+    if (m.kind === 'pixels') put('pixels', clone(m));
     if (m.kind === 'favcycle') draft.favSpeed = m.speed ?? draft.favSpeed;
   };
   syncDraftFromState();

@@ -183,6 +183,15 @@ export class ZenggeBar extends EventTarget {
       this.#adopted = true;
       if (!this.state.mode && this.#barReplies !== seen) {
         const b = stateFromBar(this.barState);
+        // The 81 reply lacks the music settings (mic, pattern set, colours, sensitivity): ask with 72.
+        if (b.mode?.kind === 'music') {
+          const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);
+          if (mu) {
+            Object.assign(b.mode, { source: mu.source, display: mu.display, pattern: mu.pattern, fg: mu.fg, bg: mu.bg, sensitivity: mu.sensitivity || 100 });
+            if (mu.brightness) b.brightness = mu.brightness;
+          }
+        }
+        if (!this.connected) return;
         this.state = { on: b.on, brightness: b.brightness ?? this.state.brightness, mode: b.mode };
         this.#sent = clone(this.state);
         this.#log('info', 'adopted the bar\'s current state');

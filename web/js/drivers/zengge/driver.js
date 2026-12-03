@@ -4,7 +4,7 @@
 import { cmd, zonesForBar, parseStripConfig, parseMusic, parseSettled, parsePowerOn, rawReply, TRANSITION } from './protocol.js';
 import { ZenggeLink, requestDevice, findDevice, bluetoothSupported, hex } from './ble.js';
 import { createSceneEngine, isLiveStyle } from './scenes.js';
-import { createLiveStream, quantize, sceneClock } from './live.js';
+import { createLiveStream, quantize, sceneClock, isFlow, flowStep, flowTexture, flowRotate, FLOW, FLOW_FADE_S, FLOW_FADE_STEPS } from './live.js';
 import { audio, createVolumeFeed } from '../../core/audio.js';
 import { buildTimersPacket, parseTimers, sameSlots } from './timers.js';
 
@@ -326,8 +326,11 @@ export class ZenggeBar extends EventTarget {
       this.#stopFeed();
       this.#engine.stop();
       const s = this.#stream;
-      if (s && !s.stopped && s.id === m.id && s.n === this.pixels) { s.speed = m.speed ?? 50; s.b = b; }
-      else this.#startStream(m, b);
+      if (s && !s.stopped && s.id === m.id && s.n === this.pixels) {
+        const changed = s.speed !== (m.speed ?? 50) || s.b !== b;
+        s.speed = m.speed ?? 50; s.b = b;
+        if (s.flow && changed) this.#flowSend(s);
+      } else this.#startStream(m, b);
       this.#sent = target;
       return;
     }
@@ -448,6 +451,7 @@ export class ZenggeBar extends EventTarget {
   #startStream(m, b) {
     this.#stopStream();
     if (!this.connected) return;
+    if (isFlow(m.id)) { this.#startFlow(m, b); return; }
     const n = this.pixels;
     const s = {
       id: m.id, speed: m.speed ?? 50, b, n, src: createLiveStream(m.id, { n, audio }), buf: new Float32Array(n * 3),
@@ -495,6 +499,55 @@ export class ZenggeBar extends EventTarget {
       await sleep(Math.max(0, next - t));
     }
     if (this.#stream === s && !s.stopped) this.#stopStream();
+  }
+
+  // ---------- flow scenes (live.js FLOW): the bar animates a painted texture itself ----------
+  // One 59 running-mode (or twinkly) send paints a seamless texture; the bar scrolls it on its
+  // own regular clock. Every refresh period the texture cross-fades to the next epoch over
+  // FLOW_FADE_STEPS sends, each rotated by how far the bar has scrolled since the previous send
+  // (a send restarts the scroll from the painted list), so motion continues without a jump.
+  #startFlow(m, b) {
+    const n = this.pixels;
+    const s = {
+      id: m.id, flow: FLOW[m.id], speed: m.speed ?? 50, b, n, epoch: 0, pos: 0, sentAt: 0, v: 0,
+      tex: new Float32Array(n * 3), rot: new Float32Array(n * 3), bytes: new Uint8Array(n * 3),
+      frames: 0, skipped: 0, dropped: 0, fps: 0, since: nowMs(), stopped: false, timer: null,
+    };
+    this.#stream = s;
+    const st = flowStep(m.id, s.speed);
+    this.#log('info', `live ${m.id}: on-bar flow (mode ${st.mode}, speed ${st.speed} = ${st.v.toFixed(1)} LEDs/s, refresh ${s.flow.refresh || 'never'} s)`);
+    this.#flowSend(s);
+    if (s.flow.refresh) this.#flowLoop(s);
+  }
+
+  #flowSend(s) {
+    if (s.stopped || !this.connected) return;
+    const now = nowMs(), st = flowStep(s.id, s.speed), n = s.n;
+    if (s.sentAt) s.pos = Math.round(s.pos + s.v * (now - s.sentAt) / 1000) % n;   // where the bar's scroll is now
+    s.sentAt = now; s.v = st.v;
+    flowTexture(s.id, s.epoch, { n }, s.tex);
+    flowRotate(s.tex, st.mode === TRANSITION.RUNNING ? s.pos : 0, st.dir, n, s.rot);
+    quantize(s.rot, s.b, s.bytes, null);
+    const colors = new Array(n);
+    for (let i = 0; i < n; i++) colors[i] = [s.bytes[i * 3], s.bytes[i * 3 + 1], s.bytes[i * 3 + 2]];
+    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, st.mode), st.mode, st.speed, st.dir)).then(
+      ok => { if (ok) s.frames++; else s.dropped++; },
+      () => { if (!s.stopped && this.#stream === s) this.#stopStream(); },
+    );
+  }
+
+  async #flowLoop(s) {
+    const R = s.flow.refresh * 1000, step = (FLOW_FADE_S * 1000) / FLOW_FADE_STEPS;
+    while (!s.stopped && this.#link.connected) {
+      await sleep(R - FLOW_FADE_S * 1000);
+      const base = Math.floor(s.epoch);
+      for (let k = 1; k <= FLOW_FADE_STEPS && !s.stopped; k++) {
+        s.epoch = base + k / FLOW_FADE_STEPS;
+        this.#flowSend(s);
+        await sleep(step);
+      }
+      s.epoch = base + 1;
+    }
   }
 
   #stopStream() {

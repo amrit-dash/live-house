@@ -10,6 +10,8 @@
 // deterministic per seed, never allocate per frame and cope with any frame rate or time jumps.
 // The one exception is Party with a live mic, which reacts to audio.beats as it happens.
 
+import { runSpeed } from './catalog.js';
+
 // ---------- hashing / noise ----------
 const h32 = a => {
   a = Math.imul(a ^ (a >>> 16), 0x7feb352d);
@@ -643,6 +645,190 @@ export function sceneClock(id, real, speed) {
   return c.base + (real - c.real) * k;
 }
 
+// ---------- flow scenes: the app paints, the bar animates ----------
+// Streamed frames can never look smooth on this bar: it applies them unevenly (most ~100 ms
+// apart, some held ~330 ms), and camera footage shows its own running mode (59 mode 2) steps
+// the painted list one LED at a time on a perfectly regular clock instead. So the ambient
+// scenes paint one seamless 73-LED texture (flame tongues, wave crests...) and let the bar
+// scroll it. Every `refresh` seconds the app cross-fades to a gently varied texture over a
+// few sends, each rotated to where the bar's scroll has got to, so the motion carries on
+// without a visible restart. Twinkly (mode 6) does the same for stars. Like WLED/Twinkly
+// "upload and let the controller play" rather than Hyperion-style host frame streaming.
+//
+// spec: mode (2 running, 6 twinkly), v50 = LEDs/s at speed 50 (scaled by speedK), dir
+// (0 toward LED N), refresh s (0 = never), paint(seed, n, e, out) adds linear RGB for texture
+// epoch e (integer). Textures wrap seamlessly (index arithmetic mod n).
+const cdist = (i, c, n) => { const d = Math.abs(((i - c) % n + n) % n); return Math.min(d, n - d); };
+/** Seamless 1-D noise around the ring: sum of integer-frequency cosines, [0,1]. */
+function ringNoise(seed, i, n, e, j) {
+  let v = 0, w = 0;
+  for (let k = 1; k <= 4; k++) {
+    const a = 1 / k, ph = 6.2832 * rand(seed, k, j) + 0.7 * (rand(seed, k + e * 13 + 1, j) - 0.5);   // epochs drift, not reshuffle
+    v += a * Math.cos(6.2832 * k * i / n + ph); w += a;
+  }
+  return 0.5 + 0.5 * v / w;
+}
+/** Per-epoch variation: v(e) for item j, blended softly from the item's base value. */
+const vary = (seed, j, e, amt) => (rand(seed, j, 500 + e) - 0.5) * amt;
+
+function fireTex(seed, n, e, out) {
+  const heat = new Float32Array(n);
+  for (let i = 0; i < n; i++) heat[i] = 0.13 + 0.09 * ringNoise(seed, i, n, e, 1);
+  const T = Math.max(3, Math.round(n / 15));
+  for (let j = 0; j < T; j++) {
+    const c = (j + 0.5 + 0.5 * (rand(seed, j, 1) - 0.5)) * n / T + vary(seed, j, e, 1.5);
+    const hw = 5 + 3.5 * rand(seed, j, 2) + vary(seed, j + 50, e, 1.2);
+    const peak = 0.38 + 0.4 * rand(seed, j, 3) + vary(seed, j + 90, e, 0.16);
+    for (let i = 0; i < n; i++) {
+      const d = cdist(i, c, n) / hw;
+      if (d < 1) { const q = 1 - d * d; heat[i] += peak * q * q; }
+    }
+    // a lick beside the bigger tongues
+    if (rand(seed, j, 4) < 0.5) {
+      const c2 = c + (rand(seed, j, 5) < 0.5 ? -1 : 1) * (hw + 1), p2 = peak * 0.4;
+      for (let i = 0; i < n; i++) { const d = cdist(i, c2, n) / 3.2; if (d < 1) { const q = 1 - d * d; heat[i] += p2 * q * q; } }
+    }
+  }
+  for (let i = 0; i < n; i++) paletteInto(FIRE, Math.min(1, heat[i]), out, i);
+}
+
+function oceanTex(seed, n, e, out) {
+  const W = Math.max(2, Math.round(n / 17));
+  const h = new Float32Array(n);
+  for (let j = 0; j < W; j++) {
+    const c = (j + 0.5 * rand(seed, j, 1)) * n / W + vary(seed, j, e, 2);
+    const wd = 6 + 5 * rand(seed, j, 2), amp = 0.65 + 0.3 * rand(seed, j, 3) + vary(seed, j + 40, e, 0.2);
+    for (let i = 0; i < n; i++) {
+      const u = (((i - c) % n) + n) % n, x = u > n / 2 ? u - n : u;     // signed ring distance
+      const s = x > 0 ? x / (0.5 * wd) : x / wd;                         // steep front, long back
+      h[i] += amp * Math.exp(-s * s);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const depth = ringNoise(seed, i, n, e, 3), a = sat(h[i]), b = sstep(0.75, 1.1, h[i]);
+    let r = 0, g = 0.05 + 0.04 * depth, bl = 0.16 + 0.1 * depth;
+    g = lerp(g, 0.32, a); bl = lerp(bl, 1, a);
+    r = lerp(r, 0.12, b); g = lerp(g, 0.75, b);
+    add(out, i, r, g, bl);
+  }
+}
+
+function auroraTex(seed, n, e, out) {
+  for (let i = 0; i < n; i++) {
+    const A = ringNoise(seed, i, n, e, 1), C = ringNoise(seed, i, n, e, 2), V = ringNoise(seed, i, n, e, 4);
+    const I = sstep(0.35, 0.75, A), edge = 4 * I * (1 - I), v = sat(edge * 0.7 + sstep(0.6, 0.85, V) * 0.6);
+    let r = 0, g = lerp(1, 0.7, C), b = lerp(0.25, 0.65, C);
+    r = lerp(r, 0.45, v); g = lerp(g, 0.05, v); b = lerp(b, 0.9, v);
+    add(out, i, r * I, g * I, b * I + 0.06);
+  }
+}
+
+function rainbowTex(seed, n, e, out) {
+  for (let i = 0; i < n; i++) addHsv(out, i, (i / n) * 360, 1, 0.9);
+}
+
+function lavaTex(seed, n, e, out) {
+  for (let i = 0; i < n; i++) add(out, i, 0.12, 0, 0.01);
+  const B = Math.max(3, Math.round(n / 14));
+  for (let j = 0; j < B; j++) {
+    const c = (j + 0.6 * rand(seed, j, 1)) * n / B + vary(seed, j, e, 2), hw = 4 + 3 * rand(seed, j, 2) + vary(seed, j + 30, e, 1.5);
+    const col = LAVA[j % LAVA.length];
+    for (let i = 0; i < n; i++) {
+      const d = cdist(i, c, n) / hw;
+      if (d < 1) { const w = smooth(1 - d) * 0.95; add(out, i, col[0] * w, col[1] * w, col[2] * w); }
+    }
+  }
+}
+
+function forestTex(seed, n, e, out) {
+  for (let i = 0; i < n; i++) {
+    const a = sat(ringNoise(seed, i, n, e, 1) * 1.4 - 0.2);
+    add(out, i, 0.05, lerp(0.08, 0.5, a), 0);
+  }
+  const S = Math.max(2, Math.round(n / 20));
+  for (let j = 0; j < S; j++) {
+    const c = (j + 0.5 * rand(seed, j, 3)) * n / S + vary(seed, j, e, 3), hw = 3 + 1.5 * rand(seed, j, 4);
+    for (let i = 0; i < n; i++) { const q = cdist(i, c, n) / hw, w = 0.7 * Math.exp(-q * q); add(out, i, w * 0.95, w * 0.62, 0); }
+  }
+}
+
+function starsTex(seed, n, e, out) {
+  for (let i = 0; i < n; i++) add(out, i, 0, 0.005, 0.05 + 0.03 * ringNoise(seed, i, n, e, 1));
+  const S = Math.max(3, Math.round(n / 5));
+  for (let j = 0; j < S; j++) {
+    const i = Math.min(n - 1, Math.floor((j + 0.15 + 0.7 * rand(seed, j, 1)) * n / S));
+    const c = STAR_COLS[Math.floor(rand(seed, j, 3) * STAR_COLS.length)], b = 0.35 + 0.65 * rand(seed, j, 2 + e * 7);
+    add(out, i, c[0] * b, c[1] * b, c[2] * b);
+  }
+}
+
+export const FLOW = {
+  fire: { mode: 2, v50: 7, dir: 0, refresh: 14, paint: fireTex },
+  ocean: { mode: 2, v50: 5.5, dir: 1, refresh: 20, paint: oceanTex },
+  aurora: { mode: 2, v50: 5, dir: 0, refresh: 24, paint: auroraTex },
+  rainbow: { mode: 2, v50: 6, dir: 0, refresh: 0, paint: rainbowTex },
+  lava: { mode: 2, v50: 5, dir: 1, refresh: 22, paint: lavaTex },
+  forest: { mode: 2, v50: 5, dir: 0, refresh: 26, paint: forestTex },
+  stars: { mode: 6, v50: 0, dir: 0, refresh: 30, paint: starsTex },
+};
+export const isFlow = id => Object.prototype.hasOwnProperty.call(FLOW, id);
+/** Seconds the epoch cross-fade takes (sent as FLOW_FADE_STEPS repaints). */
+export const FLOW_FADE_S = 2.4, FLOW_FADE_STEPS = 6;
+
+/** Bar parameters for a flow scene at a speed-slider value: { mode, speed byte, dir, v LEDs/s }. */
+export function flowStep(id, speed = 50) {
+  const f = FLOW[id];
+  if (f.mode !== 2) return { mode: f.mode, speed: 30, dir: f.dir, v: 0 };
+  const want = f.v50 * speedK(speed);
+  let best = 1, err = Infinity;
+  for (let b = 1; b <= 100; b++) { const e = Math.abs(Math.log(runSpeed(b) / want)); if (e < err) { err = e; best = b; } }
+  return { mode: 2, speed: best, dir: f.dir, v: runSpeed(best) };
+}
+
+/**
+ * Texture for epoch position x (real): integer x = that epoch's texture; the fractional part
+ * cross-fades to the next one only during the last FLOW_FADE part of the slot.
+ */
+export function flowTexture(id, x, { n = 73, seed = liveSeed(id) } = {}, out = new Float32Array(n * 3)) {
+  const f = FLOW[id], e = Math.floor(x), a = new Float32Array(n * 3);
+  out.fill(0);
+  f.paint(seed >>> 0, n, e, out);
+  const w = x - e;
+  if (w > 0) {
+    f.paint(seed >>> 0, n, e + 1, a);
+    for (let o = 0; o < out.length; o++) out[o] = lerp(out[o], a[o], smooth(w));
+  }
+  // same 1-2-1 blur as streamed scenes (around the ring), then clamp
+  for (let c = 0; c < 3; c++) {
+    const first = out[c], lastV = out[(n - 1) * 3 + c];
+    let prev = lastV;
+    for (let i = 0; i < n; i++) {
+      const o = i * 3 + c, cur = out[o], next = i < n - 1 ? out[o + 3] : first;
+      out[o] = (prev + 2 * cur + next) / 4;
+      prev = cur;
+    }
+  }
+  clampOut(out);
+  return out;
+}
+
+/** Epoch position at time t (s) for a flow with refresh period R: holds, then fades. */
+export function flowEpoch(id, t) {
+  const R = FLOW[id].refresh;
+  if (!R) return 0;
+  const k = Math.floor(t / R), into = t - k * R, fade = R - FLOW_FADE_S;
+  return k + (into > fade ? Math.round(((into - fade) / FLOW_FADE_S) * FLOW_FADE_STEPS) / FLOW_FADE_STEPS : 0);
+}
+
+/** Rotate a texture (LED order) by pos LEDs in the bar's running direction. */
+export function flowRotate(tex, pos, dir, n, out) {
+  for (let i = 0; i < n; i++) {
+    const src = ((((dir ? i + pos : i - pos) % n) + n) % n) * 3;
+    out[i * 3] = tex[src]; out[i * 3 + 1] = tex[src + 1]; out[i * 3 + 2] = tex[src + 2];
+  }
+  return out;
+}
+
 // ---------- frame pipeline (streamer and preview share it) ----------
 // The bar applies streamed frames unevenly: camera footage of a 59 walk shows it showing most
 // frames ~100-150 ms apart but now and then holding one for ~330 ms and skipping ahead. Any
@@ -681,6 +867,7 @@ const L = v => Math.cbrt(v > 0 ? v : 0), unL = l => l * l * l;
  * (they are about how the bar shows change, independent of the speed slider).
  */
 export function createLiveStream(id, opts = {}) {
+  if (isFlow(id)) return createFlowPreview(id, opts);
   const n = opts.n ?? 73, gen = createLive(id, opts), cfg = POST[id] || POST.fire;
   const raw = new Float32Array(n * 3), sm = new Float32Array(n * 3), lit = new Uint8Array(n * 3);
   let last = NaN;
@@ -735,4 +922,24 @@ export function quantize(frame, b, out, prev = null) {
     out[o] = q;
   }
   return out;
+}
+
+/**
+ * What the bar shows for a flow scene (preview): the texture stepped whole LEDs at the
+ * running speed (tScene already carries the speed slider), twinkly blanking for mode 6.
+ */
+function createFlowPreview(id, opts = {}) {
+  const n = opts.n ?? 73, f = FLOW[id], seed = opts.seed ?? liveSeed(id), tex = new Float32Array(n * 3);
+  const v = f.mode === 2 ? runSpeed(flowStep(id, 50).speed) : 0;
+  let lastX = NaN;
+  return (tReal, tScene, out) => {
+    const x = flowEpoch(id, tScene);
+    if (x !== lastX) { flowTexture(id, x, { n, seed }, tex); lastX = x; }
+    if (f.mode === 2) flowRotate(tex, Math.floor(v * tScene), f.dir, n, out);
+    else {
+      out.set(tex);
+      const tick = Math.floor(tScene / 0.9);
+      for (let i = 0; i < n; i++) if (rand(seed, tick * 131 + i, 77) < 0.15) out[i * 3] = out[i * 3 + 1] = out[i * 3 + 2] = 0;
+    }
+  };
 }

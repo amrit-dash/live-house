@@ -19,7 +19,7 @@
 // The app has to stay open for it; the on-bar styles keep running with the app closed.
 import { TRANSITION, zonesForBar } from './protocol.js';
 import { effectModel, musicModel, settledModel, zonesModel, mulberry32 } from './models.js';
-import { DAY_KEYS, dayColor, hasLive, createLiveStream, sceneClock } from './live.js';
+import { DAY_KEYS, dayColor, hasLive, isFlow, createLiveStream, sceneClock } from './live.js';
 
 export { DAY_KEYS, dayColor };
 
@@ -304,7 +304,8 @@ const DEFS = [
 ].map(d => {
   // Live style first (the default); the existing styles run on the bar by themselves.
   const onBar = d.styles.map(st => ({ ...st, note: st.note && !/by itself/.test(st.note) ? st.note : 'On bar (works with the app closed)' }));
-  const styles = hasLive(d.id) ? [{ id: 'live', label: 'Live', note: 'Streamed from this app — keep it open', live: true }, ...onBar] : onBar;
+  const liveNote = isFlow(d.id) ? 'Bar animates it smoothly; the app keeps it changing while open' : 'Streamed from this app — keep it open';
+  const styles = hasLive(d.id) ? [{ id: 'live', label: 'Live', note: liveNote, live: true }, ...onBar] : onBar;
   return { ...d, styles, steps: [one(onBar[0].step)] };
 });
 

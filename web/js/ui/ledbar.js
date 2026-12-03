@@ -20,7 +20,7 @@ import { store, save, modeKey, isFavourite, toggleFavourite, addScene, removeSce
 import { describeMode, applyFavourite } from './home.js';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const WIDE = matchMedia('(min-width: 1100px)');
+const WIDE = matchMedia('(min-width: 1000px)');
 const TYPE = 'zengge-bar';
 const TABS = [
   { id: 'scenes', label: 'Scenes', icon: 'scenes', help: 'Animated looks the app plays on the bar. Tap one to start it.' },

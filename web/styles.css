@@ -1,5 +1,5 @@
 /* Live House — "instrument panel": matte warm near-black; the only saturated colour comes from the devices.
-   Breakpoints: phone < 700px · tablet 700–1099px (sidebar from 900px) · wide ≥ 1100px (inspector column). */
+   Breakpoints: phone < 700px · tablet 700–999px (sidebar from 900px) · wide ≥ 1000px (inspector column). */
 
 :root {
   --bg: #0c0b0a;
@@ -25,7 +25,7 @@
   --tap: 44px;
   --tabbar-h: 60px;
   --gutter: 16px;
-  --insp-w: clamp(320px, 27vw, 380px);
+  --insp-w: clamp(290px, 27vw, 380px);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
@@ -658,20 +658,20 @@ select.field { appearance: none; background-image: linear-gradient(45deg, transp
 .quick-actions .btn { flex: 1 1 auto; }
 
 /* tablet + phone: inspector folds under the header */
-@media (max-width: 1099px) {
+@media (max-width: 999px) {
   .dev-head { order: 0; }
   .inspector { order: 1; }
   .dev-main { order: 2; }
   .stage-slot { display: none; }
 }
-@media (min-width: 700px) and (max-width: 1099px) {
+@media (min-width: 700px) and (max-width: 999px) {
   .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 38%); align-items: center; gap: var(--s4); }
   .stage-ends { display: none; }
   .stage-canvas { height: 56px; }
   .stage-controls { gap: var(--s3); }
 }
 /* wide: three zones — sidebar · section · inspector */
-@media (min-width: 1100px) {
+@media (min-width: 1000px) {
   .device {
     display: grid; grid-template-columns: minmax(0, 1fr) var(--insp-w);
     grid-template-areas: "head insp" "main insp"; grid-template-rows: auto 1fr;

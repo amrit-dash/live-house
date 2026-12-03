@@ -20,6 +20,7 @@ import { audio } from '../core/audio.js';
 import { store, save, modeKey, isFavourite, toggleFavourite, addScene, removeScene, exportShare, rooms, DEFAULT_ROOM } from '../core/store.js';
 import { describeMode, applyFavourite } from './home.js';
 import { scheduleCard } from './schedule.js';
+import { ensureDayCycleTimers, clearDayCycleTimers } from '../drivers/zengge/daytimers.js';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const WIDE = matchMedia('(min-width: 1000px)');
@@ -1492,8 +1493,25 @@ export function render({ record, driver, ctx }) {
   }
 
   /* ---------- wiring ---------- */
-  on(driver, 'state', () => { syncDraftFromState(); updateHeader(); paintNow(); markChips(); panel?.sync?.(); });
+  on(driver, 'state', () => { syncDraftFromState(); updateHeader(); paintNow(); markChips(); panel?.sync?.(); syncDayTimers(); });
+  on(driver, 'status', () => syncDayTimers());
   on(driver, 'status', updateHeader);
+
+  /* Day cycle → the bar's own timers, so the day carries on with the app closed. */
+  let dayBusy = false, dayAgain = false;
+  async function syncDayTimers() {
+    const m = driver.state?.mode;
+    if (!driver.connected || m?.kind !== 'scene' || m.id !== 'daycycle' || !driver.state.on) return;
+    if (dayBusy) { dayAgain = true; return; }
+    dayBusy = true;
+    try {
+      const want = resolveParams('daycycle', m.params).onbar !== false;
+      const r = want ? await ensureDayCycleTimers(driver) : await clearDayCycleTimers(driver);
+      if (r === 'written') { save(); toast('Day cycle saved on the bar: it keeps going with the app closed'); }
+      if (r === 'cleared') { save(); toast('Day cycle removed from the bar’s schedule'); }
+    } catch (err) { toast(`Couldn’t save the day cycle on the bar: ${err.message}`, { kind: 'err' }); }
+    finally { dayBusy = false; if (dayAgain) { dayAgain = false; syncDayTimers(); } }
+  }
   on(driver, 'barstate', paintDevice);
   on(ctx.app, 'change', updateHeader);
   // Measured names / clips arrive after first paint: rebuild what shows them.

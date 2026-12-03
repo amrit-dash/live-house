@@ -189,6 +189,7 @@ export const SCENE_PARAMS = {
   daycycle: {
     controls: [
       { key: 'clouds', label: 'Clouds', kind: 'slider', min: 0, max: 100, def: 50, main: true },
+      { key: 'onbar', label: 'Keep going when the app is closed', kind: 'toggle', def: true, main: true, hint: 'Stores 6 colour changes on the bar (06:00, 09:00, 12:00, 16:00, 18:30, 21:00) that it runs from its own clock every day. Each change switches the bar on. Your previous Schedule comes back if you turn this off.' },
       { key: 'whole', label: 'Whole-bar glow', kind: 'toggle', def: false, hint: 'One colour across the bar; the bar fades between colours itself, so it is the smoothest' },
       DEPTH,
     ],

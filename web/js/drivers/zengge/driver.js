@@ -247,9 +247,30 @@ export class ZenggeBar extends EventTarget {
         return;
       }
     }
+    // Bar-mic music already running with our settings: leave it alone. Re-sending 73 (and the
+    // power-on before it) restarts the bar's music engine and resets its level tracking, so every
+    // reconnect (e.g. after quitting the app) changed how it reacted to sound.
+    if (await this.#musicAlreadyPlaying()) {
+      this.#barOn = true;
+      this.#sent = clone(this.state);
+      this.#log('info', 'bar is already playing this music mode: left untouched');
+      return;
+    }
     // Make the bar match the desired state (also restarts the app-mic feed / scene engine).
     this.#sent = null;
     this.#want();
+  }
+
+  async #musicAlreadyPlaying() {
+    const { on, mode: m, brightness } = this.state;
+    if (!on || m?.kind !== 'music' || m.source !== 'bar' || this.barState?.mode !== 'music' || this.barState?.on === false) return false;
+    const mu = await this.#link.request(cmd.musicQuery(), parseMusic, 2500).catch(() => null);
+    if (!mu || !this.connected) return false;
+    const same = mu.source === 'bar' && mu.display === (m.display === 'screen' ? 'screen' : 'strip')
+      && String(mu.pattern) === String(m.pattern) && mu.sensitivity === (m.sensitivity ?? 100)
+      && (!mu.brightness || mu.brightness === brightness);
+    if (!same) this.#log('info', `bar's music settings differ (${JSON.stringify(mu)}): re-sending`);
+    return same;
   }
 
   #onBarState(s) {

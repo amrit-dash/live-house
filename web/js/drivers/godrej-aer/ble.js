@@ -111,7 +111,10 @@ export class AerLink extends EventTarget {
       if (gen !== this.#gen) return;
       response.removeEventListener('characteristicvaluechanged', this.#onValue);
       response.addEventListener('characteristicvaluechanged', this.#onValue);
-      await response.startNotifications();
+      // macOS (CoreBluetooth) rejects the subscribe on 0001 with "attribute could not be found"
+      // (the device has no usable CCCD there), yet the device notifies on 0001 regardless and the
+      // value still reaches the listener. So a failed subscribe is logged, not fatal.
+      await response.startNotifications().catch(err => this.log('info', `reply channel: subscribe refused (${err.message}); listening anyway`));
       if (gen !== this.#gen) return;
       this.#chars = { response, action, sched };
       this.#rx = new Uint8Array(0);

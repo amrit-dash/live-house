@@ -372,11 +372,12 @@ function rain(seed, { n }) {
 
 // ---- emergency lights ----
 // Flash tables: [start, end] in seconds within the pattern period, per colour. Every on/off
-// lasts ≥ 0.12 s so the bar (≈10 fps) shows each flash.
+// lasts ≥ 0.3 s: the bar sometimes holds a streamed frame ~330 ms, which would swallow a
+// shorter flash and break the rhythm.
 const POLICE = [
-  { period: 1.0, red: [0, 0.14, 0.24, 0.38], blue: [0.5, 0.64, 0.74, 0.88], white: [] },
-  { period: 1.6, red: [0, 0.12, 0.24, 0.36, 0.48, 0.6], blue: [0.8, 0.92, 1.04, 1.16, 1.28, 1.4], white: [] },
-  { period: 1.2, red: [0, 0.5], blue: [0.6, 1.1], white: [0.48, 0.62] },
+  { period: 1.6, red: [0, 0.4], blue: [0.8, 1.2], white: [] },
+  { period: 2.4, red: [0, 0.32, 0.5, 0.82], blue: [1.2, 1.52, 1.7, 2.02], white: [] },
+  { period: 2.0, red: [0, 0.6], blue: [1.0, 1.6], white: [0.6, 0.95] },
 ];
 const inFlash = (list, x) => {
   for (let i = 0; i < list.length; i += 2) if (x >= list[i] && x < list[i + 1]) return 1 - 0.25 * sat((x - list[i]) / (list[i + 1] - list[i]));
@@ -391,7 +392,7 @@ function police(seed, { n }) {
     const x = (t - block * 6) % pat.period;
     const r = inFlash(pat.red, x), b = inFlash(pat.blue, x), w = inFlash(pat.white, x);
     // takedown: occasionally both halves flash white twice
-    const tk = rand(seed, block, 4) < 0.25 ? inFlash([4.6, 4.76, 4.9, 5.06], t - block * 6) : 0;
+    const tk = rand(seed, block, 4) < 0.25 ? inFlash([4.3, 4.65, 4.95, 5.3], t - block * 6) : 0;
     for (let i = 0; i < n; i++) {
       const side = sstep(-1.5, 1.5, i - half);      // 0 = LED-1 half, 1 = other half
       const mod = 0.78 + 0.22 * Math.cos(((i % 12) / 12) * Math.PI * 2);   // light-head modules
@@ -406,12 +407,12 @@ function ambulance(seed, { n }) {
   const beacons = [
     { at: 0.18, col: [1, 0, 0], ph: 0 }, { at: 0.5, col: [1, 0.9, 0.85], ph: Math.PI }, { at: 0.82, col: [1, 0, 0], ph: Math.PI * 0.5 },
   ];
-  const rate = 1.05 + 0.1 * rand(seed, 0, 5);
+  const rate = 0.5 + 0.06 * rand(seed, 0, 5);   // slow sweep: survives uneven frames
   return (t, out) => {
     out.fill(0);
     for (const bc of beacons) {
       const phase = t * rate * Math.PI * 2 + bc.ph;
-      const I = Math.pow(0.5 + 0.5 * Math.cos(phase), 3);
+      const I = Math.pow(0.5 + 0.5 * Math.cos(phase), 2);
       const c = bc.at * (n - 1) + 5 * Math.sin(phase), wd = 3 + 8 * I;
       for (let i = 0; i < n; i++) {
         const q = (i - c) / wd, v = I * Math.exp(-q * q);
@@ -423,14 +424,14 @@ function ambulance(seed, { n }) {
 }
 
 function party(seed, { n, audio }) {
-  const BEAT = 0.5;                      // 120 BPM at speed 50
+  const BEAT = 0.8;                      // 75 BPM at speed 50 (bar shows ~10 uneven fps)
   const V = new Float32Array(n), H = new Float32Array(n);   // strongest burst per LED (max blend keeps colours pure)
   const RING = 24;
   const ring = new Float64Array(RING * 4);   // live mic: [time, pos, hue, strength]
   let ringN = 0, lastBeats = -1, lastT = -1;
   const burst = (age, c, hue, s) => {
-    if (age < 0 || age > 1.6) return;
-    const hw = 1.5 + 4.5 * sstep(0, 0.5, age), e = s * Math.exp(-age / 0.42) * sstep(0, 0.05, age);
+    if (age < 0 || age > 2.6) return;
+    const hw = 1.5 + 4.5 * sstep(0, 0.5, age), e = s * Math.exp(-age / 0.7) * sstep(0, 0.05, age);
     for (let i = Math.max(0, Math.floor(c - 2 * hw)); i <= Math.min(n - 1, Math.ceil(c + 2 * hw)); i++) {
       const q = (i - c) / hw, v = e * Math.exp(-q * q);
       if (v > V[i]) { V[i] = v; H[i] = hue; }
@@ -569,11 +570,11 @@ function stars(seed, { n }) {
   const pos = new Int16Array(S), rate = new Float32Array(S), col = new Uint8Array(S);
   for (let j = 0; j < S; j++) {
     pos[j] = Math.min(n - 1, Math.floor((j + 0.15 + 0.7 * rand(seed, j, 1)) * n / S));
-    rate[j] = 0.3 + 0.5 * rand(seed, j, 2); col[j] = Math.floor(rand(seed, j, 3) * STAR_COLS.length);
+    rate[j] = 0.1 + 0.2 * rand(seed, j, 2); col[j] = Math.floor(rand(seed, j, 3) * STAR_COLS.length);
   }
   let OUT = null;
   const shoot = (age, k) => {
-    const speed = 7 + 3 * ev(seed, 0, k, 0), travel = 16 + 12 * ev(seed, 0, k, 1), dur = travel / speed;
+    const speed = 3.5 + 1.5 * ev(seed, 0, k, 0), travel = 14 + 10 * ev(seed, 0, k, 1), dur = travel / speed;
     if (age >= dur + 0.5) return;
     const dir = ev(seed, 0, k, 2) < 0.5 ? -1 : 1, x0 = ev(seed, 0, k, 3) * (n - 1);
     const head = x0 + dir * speed * Math.min(age, dur), env = sstep(0, 0.15, age) * (1 - sstep(dur - 0.2, dur + 0.5, age));
@@ -643,32 +644,37 @@ export function sceneClock(id, real, speed) {
 }
 
 // ---------- frame pipeline (streamer and preview share it) ----------
-// The bar shows only ~7-18 fps, so whatever reaches it must change gently between frames:
+// The bar applies streamed frames unevenly: camera footage of a 59 walk shows it showing most
+// frames ~100-150 ms apart but now and then holding one for ~330 ms and skipping ahead. Any
+// fast change therefore reads as a stutter. So every channel is filtered in perceived
+// lightness (cube root of light output, like CIE L*), where equal steps look equal:
 //   blur  - 1-2-1 spatial blur (soft scenes): no hard single-LED edges
-//   up/down - temporal EMA time constants (s) for rising / falling values; 0 = crisp (flashes)
-//   slew  - max change per second on a channel (0..1 units) for gently-moving scenes
-// then a dim floor: WS2812 steps visibly between 1 and ~12/255, so a channel is either 0 or
-// ≥ 12/255 (with hysteresis so it doesn't flicker across the threshold).
+//   up/down - EMA time constants (s) for rising / falling lightness; 0 = crisp (flashes)
+//   slew  - max lightness change per second (0..1); a 330 ms hold then jumps at most slew/3
+// Ambient scenes are tuned so a held-then-skipped frame changes no LED by more than ~5%
+// lightness (see capture/analysis/live_sim/jank.mjs). A channel below the dim floor is off
+// (WS2812 steps coarsely under a few /255), with hysteresis so it doesn't flicker across it.
 export const POST = {
-  fire: { blur: 1, up: 0.12, down: 0.2, slew: 0.35 },
-  candle: { blur: 1, up: 0.2, down: 0.25, slew: 0.35 },
-  ocean: { blur: 1, up: 0.2, down: 0.2, slew: 0.35 },
-  aurora: { blur: 1, up: 0.25, down: 0.25, slew: 0.35 },
-  sunset: { blur: 1, up: 0.3, down: 0.3, slew: 0.3 },
-  forest: { blur: 1, up: 0.25, down: 0.25, slew: 0.35 },
-  storm: { blur: 1, up: 0, down: 0.12, slew: 0 },
-  rain: { blur: 1, up: 0.15, down: 0.25, slew: 0.8 },
-  police: { blur: 0, up: 0, down: 0.03, slew: 0 },
-  ambulance: { blur: 1, up: 0.03, down: 0.05, slew: 0 },
-  party: { blur: 0, up: 0, down: 0.12, slew: 0 },
-  neon: { blur: 0, up: 0, down: 0.03, slew: 0 },
-  rainbow: { blur: 0, up: 0.2, down: 0.2, slew: 0.35 },
-  daycycle: { blur: 1, up: 0.5, down: 0.5, slew: 0.2 },
-  lava: { blur: 1, up: 0.25, down: 0.25, slew: 0.35 },
-  stars: { blur: 0, up: 0.08, down: 0.2, slew: 0 },
+  fire: { blur: 1, up: 0.5, down: 0.7, slew: 0.13 },
+  candle: { blur: 1, up: 0.5, down: 0.6, slew: 0.15 },
+  ocean: { blur: 1, up: 0.4, down: 0.5, slew: 0.18 },
+  aurora: { blur: 1, up: 0.7, down: 0.7, slew: 0.1 },
+  sunset: { blur: 1, up: 0.6, down: 0.6, slew: 0.12 },
+  forest: { blur: 1, up: 0.5, down: 0.6, slew: 0.15 },
+  storm: { blur: 1, up: 0, down: 0.35, slew: 0 },
+  rain: { blur: 1, up: 0.3, down: 0.5, slew: 0.2 },
+  police: { blur: 1, up: 0, down: 0.12, slew: 0 },
+  ambulance: { blur: 1, up: 0.15, down: 0.2, slew: 0 },
+  party: { blur: 1, up: 0, down: 0.3, slew: 0 },
+  neon: { blur: 0, up: 0, down: 0.15, slew: 0 },
+  rainbow: { blur: 1, up: 0.5, down: 0.5, slew: 0.12 },
+  daycycle: { blur: 1, up: 1, down: 1, slew: 0.1 },
+  lava: { blur: 1, up: 0.6, down: 0.6, slew: 0.12 },
+  stars: { blur: 0, up: 0.3, down: 0.5, slew: 0.3 },
 };
-export const DIM_FLOOR = 12 / 255;
-const DIM_OFF = 6 / 255;
+export const DIM_FLOOR = 3 / 255;
+const DIM_OFF = 1.5 / 255;
+const L = v => Math.cbrt(v > 0 ? v : 0), unL = l => l * l * l;
 
 /**
  * Smoothed generator: (tReal seconds, tScene seconds, out) => void. tReal drives the filters
@@ -693,18 +699,23 @@ export function createLiveStream(id, opts = {}) {
     let dt = tReal - last;
     const first = !(dt >= 0 && dt < 2);
     last = tReal;
-    if (first) { sm.set(raw); dt = 0; }
     const aUp = cfg.up > 0 ? 1 - Math.exp(-dt / cfg.up) : 1, aDn = cfg.down > 0 ? 1 - Math.exp(-dt / cfg.down) : 1;
     const lim = cfg.slew > 0 ? cfg.slew * dt : Infinity;
     for (let o = 0; o < sm.length; o++) {
-      const p = sm[o], target = raw[o];
-      let v = first ? target : p + (target - p) * (target > p ? aUp : aDn);
-      const d = v - p;
-      if (!first && cfg.slew > 0 && !(cfg.up === 0 && d > 0)) { if (d > lim) v = p + lim; else if (d < -lim) v = p - lim; }
+      const target = L(raw[o]);
+      let v;
+      if (first) v = target;
+      else {
+        const p = sm[o];
+        v = p + (target - p) * (target > p ? aUp : aDn);
+        const d = v - p;
+        if (cfg.slew > 0 && !(cfg.up === 0 && d > 0)) { if (d > lim) v = p + lim; else if (d < -lim) v = p - lim; }
+      }
       sm[o] = v;
+      const lin = unL(v);
       // dim floor with hysteresis
-      if (v >= DIM_FLOOR) { lit[o] = 1; out[o] = v; }
-      else if (v < DIM_OFF) { lit[o] = 0; out[o] = 0; }
+      if (lin >= DIM_FLOOR) { lit[o] = 1; out[o] = lin; }
+      else if (lin < DIM_OFF) { lit[o] = 0; out[o] = 0; }
       else out[o] = lit[o] ? DIM_FLOOR : 0;
     }
   };

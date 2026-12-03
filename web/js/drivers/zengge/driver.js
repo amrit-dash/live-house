@@ -14,7 +14,9 @@ const DEFAULT_PIXELS = 73;
 /** Live scenes: one steady frame clock (the bar applies ~7-18 frames/s; ticks that find a write in flight are skipped). */
 // Live-scene frame rate: 16 fps when a frame needs two writes (browsers); 30 when the host can send a
 // whole 237-byte frame in one write (see ble.js maxWrite). LiveHouseNative.liveFps() can override.
-const liveFps = link => Number(globalThis.LiveHouseNative?.liveFps?.()) || (link.maxWrite >= 237 ? 30 : 16);
+// The bar displays ~10 updates/s (camera-measured); sending more makes it drop frames unevenly (jank).
+// Default 10, user-tunable per device (settings.liveFps); one-write frames (MTU ≥ 237) allow more.
+const liveFps = (link, settings) => Number(globalThis.LiveHouseNative?.liveFps?.()) || Number(settings?.liveFps) || (link.maxWrite >= 237 ? 20 : 10);
 const LIVE_REPORT_MS = 10000;
 
 /**
@@ -437,6 +439,12 @@ export class ZenggeBar extends EventTarget {
   // through the latest-wins 'frame' slot. A tick that finds the previous write still in flight
   // is skipped, never queued, so the bar never gets bursts.
 
+  /** Restart the live stream (e.g. after the frame-rate setting changed). */
+  restartStream() {
+    const s = this.#stream, m = this.state.mode;
+    if (s && !s.stopped && m?.kind === 'scene') this.#startStream(m, s.b);
+  }
+
   #startStream(m, b) {
     this.#stopStream();
     if (!this.connected) return;
@@ -448,7 +456,7 @@ export class ZenggeBar extends EventTarget {
     };
     this.#stream = s;
     this.#link.pollPaused = true;
-    this.#log('info', `live ${m.id}: streaming at ${liveFps(this.#link)} fps (max write ${this.#link.maxWrite} bytes)`);
+    this.#log('info', `live ${m.id}: streaming at ${liveFps(this.#link, this.record.settings)} fps (max write ${this.#link.maxWrite} bytes)`);
     this.#streamLoop(s);
   }
 
@@ -467,7 +475,7 @@ export class ZenggeBar extends EventTarget {
   }
 
   async #streamLoop(s) {
-    const period = 1000 / liveFps(this.#link);
+    const period = 1000 / liveFps(this.#link, this.record.settings);
     let next = nowMs(), mark = next, markFrames = 0;
     while (!s.stopped && this.#link.connected) {
       const at = nowMs();

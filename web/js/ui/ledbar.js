@@ -1263,6 +1263,10 @@ export function render({ record, driver, ctx }) {
       [[0, 'Never'], [2, 'After 2 minutes'], [5, 'After 5 minutes'], [10, 'After 10 minutes'], [30, 'After 30 minutes']]
         .map(([v, l]) => h('option', { value: v, selected: Number(s.idleDisconnectMin) === v }, l)));
 
+    const fpsSel = h('select.field', { attrs: { 'aria-label': 'Live scene frame rate' }, onchange: e => { s.liveFps = Number(e.target.value); save(); driver.restartStream?.(); } },
+      [[10, '10 per second — smoothest on this bar (default)'], [12, '12 per second'], [16, '16 per second — may skip frames']]
+        .map(([v, l]) => h('option', { value: v, selected: Number(s.liveFps || 10) === v }, l)));
+
     // Advanced
     const logBox = h('pre.log');
     const stateBox = h('pre.readout');
@@ -1323,6 +1327,7 @@ export function render({ record, driver, ctx }) {
           } })),
         group('Connection',
           h('label.field-wrap', h('span.field-label', 'Disconnect when idle'), idle, h('small.hint', 'Frees the bar so a flatmate’s phone can connect.')),
+          h('label.field-wrap', h('span.field-label', 'Live scene updates'), fpsSel, h('small.hint', 'The bar only shows about 10 updates a second; sending more makes it skip frames, which looks jumpy.')),
           h('div.btn-row',
             h('button.btn', { type: 'button', onclick: needConn(async () => { const d = await driver.syncClock(); toast(`Bar clock set to ${d.toLocaleTimeString()}`); }) }, icon('clock', { size: 18 }), 'Sync clock'),
             h('button.btn', { type: 'button', onclick: () => { sh.close(); ctx.navigate('#/settings'); } }, icon('share', { size: 18 }), 'Share with flatmates'),

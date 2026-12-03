@@ -877,7 +877,6 @@ export function render({ record, driver, ctx }) {
 
   /* ================= Music ================= */
   function micChip(purpose = 'app') {
-    if (purpose === 'preview') autoStartPreviewMic();
     const micText = h('span.mic-text');
     const meterFill = h('span.meter-fill');
     const b = h('button.mic-chip', { type: 'button', onclick: () => audio.start() }, icon('mic', { size: 18 }), micText, h('span.meter', { attrs: { 'aria-hidden': 'true' } }, meterFill));
@@ -893,23 +892,22 @@ export function render({ record, driver, ctx }) {
     };
     // Listeners drop themselves once the chip has left the page.
     let seen = false;
-    const alive = () => { if (b.isConnected) { seen = true; return true; } if (seen) { audio.removeEventListener('state', onState); audio.removeEventListener('frame', onFrame); } return false; };
+    const alive = () => {
+      if (b.isConnected) { seen = true; return true; }
+      if (seen) {
+        audio.removeEventListener('state', onState); audio.removeEventListener('frame', onFrame);
+        // Preview-only mic: release it when the chip leaves the page (macOS ducks other audio,
+        // e.g. music playing on this Mac, while an app holds the mic).
+        if (purpose === 'preview' && driver.state?.mode?.source !== 'app') audio.stop();
+      }
+      return false;
+    };
     const onState = () => { if (alive()) paint(); };
     const onFrame = () => { if (alive()) meterFill.style.transform = `scaleX(${clamp(audio.level || 0, 0, 1)})`; };
     on(audio, 'state', onState);
     on(audio, 'frame', onFrame);
     paint();
     return b;
-  }
-
-  /** Bar-mic music: start this device's mic for the preview without a tap where the mic is
-   * already allowed (always in the Mac app; in browsers once granted). A context the browser
-   * keeps suspended resumes on the next click anywhere. */
-  function autoStartPreviewMic() {
-    if (audio.state === 'live' || audio.state === 'starting' || audio.state === 'blocked') return;
-    const go = () => audio.start().then(ok => { if (!ok && audio.state === 'suspended') document.addEventListener('pointerdown', () => audio.start(), { once: true }); });
-    if (globalThis.LiveHouseNative) return void go();
-    navigator.permissions?.query({ name: 'microphone' }).then(p => { if (p.state === 'granted') go(); }).catch(() => {});
   }
 
   function musicPanel() {
@@ -981,7 +979,7 @@ export function render({ record, driver, ctx }) {
           h('div.music-grid',
             h('div.field-wrap', h('span.field-label', 'Listen with'), sourceSeg),
             h('div.field-wrap', h('span.field-label', 'Pattern set'), setSeg)),
-          m.source === 'app' ? h('div.mic-row', micChip('app'), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('div.mic-row', micChip('preview'), h('p.hint', 'The bar listens with its own microphone. This device’s mic only drives the preview, so it moves with the same room sound. Nothing streams to the bar.')),
+          m.source === 'app' ? h('div.mic-row', micChip('app'), h('p.hint', 'This device listens and streams the level to the bar. Keep this page open.')) : h('div.mic-row', micChip('preview'), h('p.hint', 'The bar listens with its own microphone. Tap to let this device’s mic drive the preview so it moves with the room. It only affects the preview, and it’s off by default because macOS turns down other audio on this Mac while an app uses the mic.')),
           h('div.music-grid', sens, auto),
           colourBox,
           h('div.btn-row', h('button.btn.btn-primary', { type: 'button', onclick: () => applyNow(m) }, icon('play', { size: 16 }), playing ? 'Restart music mode' : 'Start music mode'))),

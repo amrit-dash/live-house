@@ -450,7 +450,7 @@ function police(seed, { n, p }) {
       if (p.split === 'whole') side = -1;
       else if (p.split === 'thirds') side = i < n / 3 ? 0 : i >= (2 * n) / 3 ? 1 : 0.5;
       else side = sstep(-1.5, 1.5, i - half);
-      const mod = 0.78 + 0.22 * Math.cos(((i % 12) / 12) * Math.PI * 2);
+      const mod = p.split === 'whole' ? 1 : 0.78 + 0.22 * Math.cos(((i % 12) / 12) * Math.PI * 2);
       let ka, kb;
       if (side < 0) { ka = r; kb = b; } else if (side === 0.5) { ka = kb = 0; } else { ka = r * (1 - side); kb = b * side; }
       const kw = Math.max(w * (side === 0.5 || side < 0 ? 1 : Math.exp(-(((i - half) / 5) ** 2))), tk);
@@ -1048,6 +1048,18 @@ export const POST = {
   lava: { blur: 1, up: 0.6, down: 0.6, slew: 0.12 },
   stars: { blur: 0, up: 0.3, down: 0.5, slew: 0.3 },
 };
+/**
+ * Whole-bar glow: one colour for every LED (the frame's mean hue, at a level between its mean
+ * and its brightest LED). The driver sends uniform frames as the bar's own 36 colour fade.
+ */
+function wholeBar(raw, n) {
+  let r = 0, g = 0, b = 0, peak = 0;
+  for (let i = 0; i < n; i++) { const o = i * 3; r += raw[o]; g += raw[o + 1]; b += raw[o + 2]; peak = Math.max(peak, raw[o], raw[o + 1], raw[o + 2]); }
+  r /= n; g /= n; b /= n;
+  const m = Math.max(r, g, b);
+  const k = m > 0 ? (0.55 * peak + 0.45 * m) / m : 0;
+  for (let i = 0; i < n; i++) { const o = i * 3; raw[o] = Math.min(1, r * k); raw[o + 1] = Math.min(1, g * k); raw[o + 2] = Math.min(1, b * k); }
+}
 export const DIM_FLOOR = 3 / 255;
 const DIM_OFF = 1.5 / 255;
 const L = v => Math.cbrt(v > 0 ? v : 0), unL = l => l * l * l;
@@ -1065,6 +1077,7 @@ export function createLiveStream(id, opts = {}) {
   return (tReal, tScene, out) => {
     gen(tScene, raw);
     applyDepth(raw, p.depth);
+    if (p.whole) wholeBar(raw, n);
     if (cfg.blur) {
       for (let c = 0; c < 3; c++) {
         let prev = raw[c];

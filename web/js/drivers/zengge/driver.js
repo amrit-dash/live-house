@@ -18,6 +18,11 @@ const DEFAULT_PIXELS = 73;
 // whole 237-byte frame in one write (see ble.js maxWrite). LiveHouseNative.liveFps() can override.
 // The bar displays ~10 updates/s (camera-measured); sending more makes it drop frames unevenly (jank).
 // Default 10, user-tunable per device (settings.liveFps); one-write frames (MTU ≥ 237) allow more.
+/** Every LED the same colour (±1 per channel)? */
+const isUniform = (bytes, n) => {
+  for (let i = 1; i < n; i++) for (let c = 0; c < 3; c++) if (Math.abs(bytes[i * 3 + c] - bytes[c]) > 1) return false;
+  return true;
+};
 const liveFps = (link, settings) => Number(globalThis.LiveHouseNative?.liveFps?.()) || Number(settings?.liveFps) || (link.maxWrite >= 237 ? 20 : 10);
 const LIVE_REPORT_MS = 10000;
 
@@ -479,7 +484,19 @@ export class ZenggeBar extends EventTarget {
     const colors = new Array(s.n);
     for (let i = 0; i < s.n; i++) colors[i] = [s.bytes[i * 3], s.bytes[i * 3 + 1], s.bytes[i * 3 + 2]];
     s.inFlight = true;
-    this.#link.sendLatest('frame', cmd.zones(zonesForBar(colors, TRANSITION.STATIC), TRANSITION.STATIC, 0, 0)).then(
+    // A uniform frame (whole-bar glow settings, police/ambulance "Whole bar") goes out as the
+    // bar's own colour fade, 36 D1 R G B 00 T_hi T_lo (vendor camera mode; verified on the bar:
+    // accepted, switches it to solid colour 61 0b). The bar then glides from one target to the
+    // next instead of jumping, and the 8-byte write is one packet instead of two. T is the fade
+    // time; the vendor app sends 10 at camera rate and 20 per music beat, so we send one frame
+    // period in what looks like 10 ms units (unconfirmed: no camera).
+    const uniform = isUniform(s.bytes, s.n);
+    const fadeT = Math.max(1, Math.round(1000 / liveFps(this.#link, this.record.settings) / 10));
+    const payload = uniform
+      ? [0x36, 0xd1, s.bytes[0], s.bytes[1], s.bytes[2], 0x00, fadeT >> 8, fadeT & 0xff]
+      : cmd.zones(zonesForBar(colors, TRANSITION.STATIC), TRANSITION.STATIC, 0, 0);
+    if (uniform !== s.uniform) { s.uniform = uniform; this.#log('info', `live ${s.id}: ${uniform ? 'whole-bar colour, on-bar fades (36)' : 'per-LED frames (59)'}`); }
+    this.#link.sendLatest('frame', payload).then(
       ok => { s.inFlight = false; if (ok) s.frames++; else s.dropped++; },
       () => { s.inFlight = false; if (!s.stopped && this.#stream === s) this.#stopStream(); },
     );

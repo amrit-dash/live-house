@@ -115,6 +115,7 @@ export const SCENE_PARAMS = {
       { key: 'flicker', label: 'Flicker', kind: 'slider', min: 0, max: 100, def: 45, main: true },
       { key: 'gusts', label: 'Draughts', kind: 'slider', min: 0, max: 100, def: 40, hint: 'How often a draught makes the flames dip' },
       { key: 'width', label: 'Flame width', kind: 'slider', min: 1, max: 100, def: 50 },
+      { key: 'whole', label: 'Whole-bar glow', kind: 'toggle', def: false, hint: 'One colour across the bar; the bar fades between colours itself, so it is the smoothest' },
       DEPTH,
     ],
   },
@@ -125,6 +126,7 @@ export const SCENE_PARAMS = {
       { key: 'lightning', label: 'Lightning', kind: 'slider', min: 0, max: 100, def: 50, main: true, hint: 'How often it strikes' },
       { key: 'strength', label: 'Flash strength', kind: 'slider', min: 1, max: 100, def: 80, main: true },
       { key: 'clouds', label: 'Cloud movement', kind: 'slider', min: 0, max: 100, def: 50 },
+      { key: 'whole', label: 'Whole-bar glow', kind: 'toggle', def: false, hint: 'One colour across the bar; the bar fades between colours itself, so it is the smoothest' },
       DEPTH,
     ],
   },
@@ -143,7 +145,7 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'pattern', label: 'Pattern', kind: 'segmented', def: 'mix', main: true, options: [{ id: 'single', label: 'Single' }, { id: 'double', label: 'Double' }, { id: 'white', label: 'With white' }, { id: 'mix', label: 'Mix' }] },
       { key: 'rate', label: 'Flash rate', kind: 'slider', min: 1, max: 100, def: 50, main: true },
-      { key: 'split', label: 'Split', kind: 'segmented', def: 'halves', options: [{ id: 'halves', label: 'Halves' }, { id: 'thirds', label: 'Ends' }, { id: 'whole', label: 'Whole bar' }] },
+      { key: 'split', label: 'Split', kind: 'segmented', def: 'halves', options: [{ id: 'halves', label: 'Halves' }, { id: 'thirds', label: 'Ends' }, { id: 'whole', label: 'Whole bar (smoothest)' }] },
     ],
   },
   ambulance: {
@@ -152,6 +154,7 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'rate', label: 'Sweep rate', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'width', label: 'Beam width', kind: 'slider', min: 1, max: 100, def: 50, main: true },
+      { key: 'whole', label: 'Whole-bar glow', kind: 'toggle', def: false, hint: 'One colour across the bar; the bar fades between colours itself, so it is the smoothest' },
     ],
   },
   party: {
@@ -179,12 +182,14 @@ export const SCENE_PARAMS = {
     controls: [
       { key: 'sun', label: 'Sun size', kind: 'slider', min: 1, max: 100, def: 50, main: true },
       { key: 'drift', label: 'Sun drift', kind: 'slider', min: 0, max: 100, def: 50, main: true },
+      { key: 'whole', label: 'Whole-bar glow', kind: 'toggle', def: false, hint: 'One colour across the bar; the bar fades between colours itself, so it is the smoothest' },
       DEPTH,
     ],
   },
   daycycle: {
     controls: [
       { key: 'clouds', label: 'Clouds', kind: 'slider', min: 0, max: 100, def: 50, main: true },
+      { key: 'whole', label: 'Whole-bar glow', kind: 'toggle', def: false, hint: 'One colour across the bar; the bar fades between colours itself, so it is the smoothest' },
       DEPTH,
     ],
   },

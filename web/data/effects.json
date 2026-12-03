@@ -1,14 +1,15 @@
 {
  "fps": 15,
  "leds": 73,
- "format": "uint8 RGB, frames x 73 x 3 per effect at byte offset; LED index 0 = LED1 (controller end)",
- "dimLevel": 170,
  "recorded": {
-  "speed": 100,
+  "speeds": [
+   100,
+   50
+  ],
   "brightness": 100,
   "captureFps": 30
  },
- "notes": "Clips come from the raw camera profiles (analysis/effects_raw.py), not the decoded/*.npz reader output. Values are display-ready: linear LED drive encoded with gamma 2.2. The firmware uses two drive levels: full (255) and dim (~35-45% drive, stored as 170).",
+ "notes": "Built-in effect models: each effects[n].model is a parametric description (fitted to camera footage by capture/analysis/fxbuild.py) rendered by web/js/drivers/zengge/models.js. Times and speeds are at speed byte 100; rate50 = effect-clock rate at speed 50 relative to 100. LED index 0 = LED1.",
  "effects": {
   "1": {
    "name": "Rainbow flow ←",
@@ -20,16 +21,20 @@
     "rainbow"
    ],
    "cycleS": 0.97,
-   "offset": 0,
-   "frames": 72,
    "speedRecorded": 100,
    "structure": "wavelength ~73 LEDs, 0.97 s per pass",
    "motionS": 0.967,
-   "clipS": 4.8,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.1
+   "model": {
+    "type": "flow",
+    "v": -75.84,
+    "period": 73.26,
+    "rate50": 0.186,
+    "hue": [
+     120,
+     -1
+    ]
+   }
   },
   "2": {
    "name": "7-colour dot stack →",
@@ -48,16 +53,29 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 15768,
-   "frames": 577,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s (sooner as the pile grows); pile grows ~1.2 LEDs per dot",
    "motionS": null,
-   "clipS": 38.47,
-   "loops": false,
-   "fullCycleCaptured": true,
    "source": "255 demo recording, 10.3-48.7 s",
-   "note": "Own 24 s recording stops at 31/73 LEDs; the clip is the complete 38.6 s cycle cut from the 255 demo recording."
+   "note": "Own 24 s recording stops at 31/73 LEDs; the clip is the complete 38.6 s cycle cut from the 255 demo recording.",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "pile": "arrival",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "3": {
    "name": "Warm rainbow flow ←",
@@ -72,16 +90,226 @@
     "M"
    ],
    "cycleS": 0.67,
-   "offset": 142131,
-   "frames": 62,
    "speedRecorded": 100,
    "structure": "wavelength ~50 LEDs, 0.67 s per pass",
    "motionS": 0.667,
-   "clipS": 4.13,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 3.4
+   "model": {
+    "type": "flow",
+    "v": -74.67,
+    "period": 50.9,
+    "rate50": 0.186,
+    "grad": [
+     [
+      0.0,
+      [
+       1.0,
+       0.337,
+       0.0
+      ]
+     ],
+     [
+      2.0,
+      [
+       1.0,
+       0.384,
+       0.0
+      ]
+     ],
+     [
+      4.0,
+      [
+       1.0,
+       0.588,
+       0.0
+      ]
+     ],
+     [
+      6.0,
+      [
+       1.0,
+       0.819,
+       0.0
+      ]
+     ],
+     [
+      8.0,
+      [
+       0.969,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      10.0,
+      [
+       0.926,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      12.0,
+      [
+       0.849,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      14.0,
+      [
+       0.821,
+       1.0,
+       0.451
+      ]
+     ],
+     [
+      16.0,
+      [
+       0.856,
+       1.0,
+       0.451
+      ]
+     ],
+     [
+      18.0,
+      [
+       0.909,
+       1.0,
+       0.516
+      ]
+     ],
+     [
+      20.0,
+      [
+       0.97,
+       1.0,
+       0.84
+      ]
+     ],
+     [
+      22.0,
+      [
+       0.993,
+       1.0,
+       0.941
+      ]
+     ],
+     [
+      24.0,
+      [
+       1.0,
+       0.98,
+       0.922
+      ]
+     ],
+     [
+      26.0,
+      [
+       1.0,
+       0.682,
+       0.831
+      ]
+     ],
+     [
+      28.0,
+      [
+       1.0,
+       0.451,
+       0.745
+      ]
+     ],
+     [
+      30.0,
+      [
+       1.0,
+       0.785,
+       0.879
+      ]
+     ],
+     [
+      32.0,
+      [
+       1.0,
+       0.557,
+       0.8
+      ]
+     ],
+     [
+      34.0,
+      [
+       1.0,
+       0.0,
+       0.719
+      ]
+     ],
+     [
+      36.0,
+      [
+       1.0,
+       0.0,
+       0.726
+      ]
+     ],
+     [
+      38.0,
+      [
+       1.0,
+       0.0,
+       0.604
+      ]
+     ],
+     [
+      40.0,
+      [
+       1.0,
+       0.0,
+       0.502
+      ]
+     ],
+     [
+      42.0,
+      [
+       1.0,
+       0.0,
+       0.318
+      ]
+     ],
+     [
+      44.0,
+      [
+       1.0,
+       0.408,
+       0.416
+      ]
+     ],
+     [
+      46.0,
+      [
+       1.0,
+       0.42,
+       0.396
+      ]
+     ],
+     [
+      48.0,
+      [
+       1.0,
+       0.004,
+       0.0
+      ]
+     ],
+     [
+      50.0,
+      [
+       1.0,
+       0.161,
+       0.0
+      ]
+     ]
+    ]
+   }
   },
   "4": {
    "name": "7-colour curtain, layered",
@@ -100,16 +328,59 @@
     "off"
    ],
    "cycleS": 13.2,
-   "offset": 155709,
-   "frames": 198,
    "speedRecorded": 100,
    "structure": "1.89 s per colour, edges cross a half bar in 0.6 s",
    "motionS": 13.2,
-   "clipS": 13.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.3
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.6,
+      "base": "off",
+      "fill": "c~",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "p",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "p",
+      "fill": "off",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.086,
+      "base": "off"
+     }
+    ]
+   }
   },
   "5": {
    "name": "7-colour curtain, in & out",
@@ -128,16 +399,70 @@
     "off"
    ],
    "cycleS": 17.47,
-   "offset": 199071,
-   "frames": 262,
    "speedRecorded": 100,
    "structure": "2.5 s per colour",
    "motionS": 17.467,
-   "clipS": 17.47,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.1,
+    "t0": 16.2,
+    "steps": [
+     {
+      "d": 0.6,
+      "base": "off",
+      "fill": "c~",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "off",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.096,
+      "base": "off"
+     }
+    ]
+   }
   },
   "6": {
    "name": "7-colour wipe →",
@@ -155,16 +480,39 @@
     "W"
    ],
    "cycleS": 8.93,
-   "offset": 256449,
-   "frames": 134,
    "speedRecorded": 100,
    "structure": "1.28 s per colour, front crosses the bar in 1.2 s",
    "motionS": 8.933,
-   "clipS": 8.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 1.2,
+      "base": "p",
+      "fill": "c",
+      "from": "start",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.077,
+      "base": "c"
+     }
+    ]
+   }
   },
   "7": {
    "name": "Rainbow block runner →",
@@ -177,16 +525,79 @@
     "off"
    ],
    "cycleS": 1.5,
-   "offset": 285795,
-   "frames": 67,
    "speedRecorded": 100,
    "structure": "block ~20 LEDs, one per 1.5 s",
    "motionS": 1.5,
-   "clipS": 4.47,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 49.2,
+    "period": 73.35,
+    "rate50": 0.078,
+    "segs": [
+     [
+      "off",
+      2
+     ],
+     [
+      "G",
+      1
+     ],
+     [
+      "off",
+      2
+     ],
+     [
+      "B",
+      1
+     ],
+     [
+      "off",
+      2
+     ],
+     [
+      "Y",
+      1
+     ],
+     [
+      "off",
+      2
+     ],
+     [
+      "M",
+      1
+     ],
+     [
+      "off",
+      2
+     ],
+     [
+      "C",
+      1
+     ],
+     [
+      "off",
+      2
+     ],
+     [
+      "W",
+      1
+     ],
+     [
+      "off",
+      2
+     ],
+     [
+      "R",
+      1
+     ],
+     [
+      "off",
+      52.4
+     ]
+    ],
+    "phase": 0.0
+   }
   },
   "8": {
    "name": "Red-yellow gradient flow →",
@@ -199,16 +610,322 @@
     "Y"
    ],
    "cycleS": 1.33,
-   "offset": 300468,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "wavelength ~73 LEDs, 1.33 s per pass",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.1
+   "model": {
+    "type": "flow",
+    "v": 55.33,
+    "period": 74.31,
+    "rate50": 0.103,
+    "grad": [
+     [
+      0.0,
+      [
+       1.0,
+       0.714,
+       0.451
+      ]
+     ],
+     [
+      2.0,
+      [
+       1.0,
+       0.0,
+       0.0
+      ]
+     ],
+     [
+      4.0,
+      [
+       1.0,
+       0.0,
+       0.0
+      ]
+     ],
+     [
+      6.0,
+      [
+       1.0,
+       0.0,
+       0.0
+      ]
+     ],
+     [
+      8.0,
+      [
+       1.0,
+       0.008,
+       0.0
+      ]
+     ],
+     [
+      10.0,
+      [
+       1.0,
+       0.145,
+       0.0
+      ]
+     ],
+     [
+      12.0,
+      [
+       1.0,
+       0.133,
+       0.0
+      ]
+     ],
+     [
+      14.0,
+      [
+       1.0,
+       0.325,
+       0.0
+      ]
+     ],
+     [
+      16.0,
+      [
+       1.0,
+       0.337,
+       0.0
+      ]
+     ],
+     [
+      18.0,
+      [
+       1.0,
+       0.376,
+       0.0
+      ]
+     ],
+     [
+      20.0,
+      [
+       1.0,
+       0.365,
+       0.0
+      ]
+     ],
+     [
+      22.0,
+      [
+       1.0,
+       0.361,
+       0.0
+      ]
+     ],
+     [
+      24.0,
+      [
+       1.0,
+       0.376,
+       0.0
+      ]
+     ],
+     [
+      26.0,
+      [
+       1.0,
+       0.424,
+       0.0
+      ]
+     ],
+     [
+      28.0,
+      [
+       1.0,
+       0.463,
+       0.0
+      ]
+     ],
+     [
+      30.0,
+      [
+       1.0,
+       0.529,
+       0.0
+      ]
+     ],
+     [
+      32.0,
+      [
+       1.0,
+       0.529,
+       0.0
+      ]
+     ],
+     [
+      34.0,
+      [
+       1.0,
+       0.639,
+       0.0
+      ]
+     ],
+     [
+      36.0,
+      [
+       1.0,
+       0.663,
+       0.0
+      ]
+     ],
+     [
+      38.0,
+      [
+       1.0,
+       0.671,
+       0.0
+      ]
+     ],
+     [
+      40.0,
+      [
+       1.0,
+       0.812,
+       0.0
+      ]
+     ],
+     [
+      42.0,
+      [
+       1.0,
+       0.82,
+       0.0
+      ]
+     ],
+     [
+      44.0,
+      [
+       1.0,
+       0.827,
+       0.0
+      ]
+     ],
+     [
+      46.0,
+      [
+       1.0,
+       0.843,
+       0.0
+      ]
+     ],
+     [
+      48.0,
+      [
+       1.0,
+       0.911,
+       0.0
+      ]
+     ],
+     [
+      50.0,
+      [
+       0.951,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      52.0,
+      [
+       0.935,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      54.0,
+      [
+       0.877,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      56.0,
+      [
+       0.837,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      58.0,
+      [
+       0.837,
+       1.0,
+       0.0
+      ]
+     ],
+     [
+      60.0,
+      [
+       0.82,
+       1.0,
+       0.446
+      ]
+     ],
+     [
+      62.0,
+      [
+       0.818,
+       1.0,
+       0.451
+      ]
+     ],
+     [
+      64.0,
+      [
+       0.82,
+       1.0,
+       0.45
+      ]
+     ],
+     [
+      66.0,
+      [
+       0.82,
+       1.0,
+       0.451
+      ]
+     ],
+     [
+      68.0,
+      [
+       0.824,
+       1.0,
+       0.451
+      ]
+     ],
+     [
+      70.0,
+      [
+       0.948,
+       1.0,
+       0.671
+      ]
+     ],
+     [
+      72.0,
+      [
+       0.996,
+       1.0,
+       0.733
+      ]
+     ],
+     [
+      74.0,
+      [
+       1.0,
+       0.922,
+       0.598
+      ]
+     ]
+    ]
+   }
   },
   "9": {
    "name": "7-colour soft bands →",
@@ -227,16 +944,76 @@
     "off"
    ],
    "cycleS": 1.73,
-   "offset": 313608,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "bands ~8 LEDs, 7-colour pattern repeats every ~100 LEDs (1.73 s)",
    "motionS": 1.733,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.2
+   "model": {
+    "type": "flow",
+    "v": 57.07,
+    "period": 99.52,
+    "rate50": 0.103,
+    "soft": 2,
+    "segs": [
+     [
+      "W~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ],
+     [
+      "C~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ],
+     [
+      "M~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ],
+     [
+      "Y~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ],
+     [
+      "R~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ],
+     [
+      "G~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ],
+     [
+      "B~",
+      6.2
+     ],
+     [
+      "off",
+      8.0
+     ]
+    ],
+    "phase": 7.5
+   }
   },
   "10": {
    "name": "7-colour solid bands →",
@@ -254,16 +1031,47 @@
     "R"
    ],
    "cycleS": 5.53,
-   "offset": 330690,
-   "frames": 83,
    "speedRecorded": 100,
    "structure": "bands ~43 LEDs wide, 0.79 s each",
    "motionS": 5.533,
-   "clipS": 5.53,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.0
+   "model": {
+    "type": "flow",
+    "v": 55.22,
+    "period": 305.37,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "R",
+      1
+     ],
+     [
+      "G",
+      1
+     ],
+     [
+      "B",
+      1
+     ],
+     [
+      "Y",
+      1
+     ],
+     [
+      "C",
+      1
+     ],
+     [
+      "M",
+      1
+     ],
+     [
+      "W",
+      1
+     ]
+    ],
+    "phase": 302.0
+   }
   },
   "11": {
    "name": "Green-cyan gradient flow →",
@@ -276,16 +1084,322 @@
     "C"
    ],
    "cycleS": 1.33,
-   "offset": 348867,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "wavelength ~73 LEDs, 1.33 s per pass",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.5
+   "model": {
+    "type": "flow",
+    "v": 55.44,
+    "period": 74.3,
+    "rate50": 0.103,
+    "grad": [
+     [
+      0.0,
+      [
+       0.0,
+       1.0,
+       0.11
+      ]
+     ],
+     [
+      2.0,
+      [
+       0.0,
+       1.0,
+       0.067
+      ]
+     ],
+     [
+      4.0,
+      [
+       0.0,
+       1.0,
+       0.114
+      ]
+     ],
+     [
+      6.0,
+      [
+       0.0,
+       1.0,
+       0.122
+      ]
+     ],
+     [
+      8.0,
+      [
+       0.0,
+       1.0,
+       0.263
+      ]
+     ],
+     [
+      10.0,
+      [
+       0.0,
+       1.0,
+       0.314
+      ]
+     ],
+     [
+      12.0,
+      [
+       0.0,
+       1.0,
+       0.337
+      ]
+     ],
+     [
+      14.0,
+      [
+       0.0,
+       1.0,
+       0.349
+      ]
+     ],
+     [
+      16.0,
+      [
+       0.0,
+       1.0,
+       0.361
+      ]
+     ],
+     [
+      18.0,
+      [
+       0.0,
+       1.0,
+       0.475
+      ]
+     ],
+     [
+      20.0,
+      [
+       0.0,
+       1.0,
+       0.49
+      ]
+     ],
+     [
+      22.0,
+      [
+       0.0,
+       1.0,
+       0.51
+      ]
+     ],
+     [
+      24.0,
+      [
+       0.0,
+       1.0,
+       0.529
+      ]
+     ],
+     [
+      26.0,
+      [
+       0.0,
+       1.0,
+       0.537
+      ]
+     ],
+     [
+      28.0,
+      [
+       0.0,
+       1.0,
+       0.671
+      ]
+     ],
+     [
+      30.0,
+      [
+       0.0,
+       1.0,
+       0.678
+      ]
+     ],
+     [
+      32.0,
+      [
+       0.0,
+       1.0,
+       0.706
+      ]
+     ],
+     [
+      34.0,
+      [
+       0.0,
+       1.0,
+       0.773
+      ]
+     ],
+     [
+      36.0,
+      [
+       0.0,
+       1.0,
+       0.78
+      ]
+     ],
+     [
+      38.0,
+      [
+       0.0,
+       1.0,
+       0.835
+      ]
+     ],
+     [
+      40.0,
+      [
+       0.0,
+       1.0,
+       0.869
+      ]
+     ],
+     [
+      42.0,
+      [
+       0.0,
+       1.0,
+       0.912
+      ]
+     ],
+     [
+      44.0,
+      [
+       0.0,
+       1.0,
+       0.979
+      ]
+     ],
+     [
+      46.0,
+      [
+       0.0,
+       1.0,
+       0.996
+      ]
+     ],
+     [
+      48.0,
+      [
+       0.0,
+       0.92,
+       1.0
+      ]
+     ],
+     [
+      50.0,
+      [
+       0.0,
+       0.856,
+       1.0
+      ]
+     ],
+     [
+      52.0,
+      [
+       0.0,
+       0.86,
+       1.0
+      ]
+     ],
+     [
+      54.0,
+      [
+       0.0,
+       0.852,
+       1.0
+      ]
+     ],
+     [
+      56.0,
+      [
+       0.0,
+       0.857,
+       1.0
+      ]
+     ],
+     [
+      58.0,
+      [
+       0.0,
+       0.843,
+       1.0
+      ]
+     ],
+     [
+      60.0,
+      [
+       0.0,
+       0.835,
+       1.0
+      ]
+     ],
+     [
+      62.0,
+      [
+       0.0,
+       0.829,
+       1.0
+      ]
+     ],
+     [
+      64.0,
+      [
+       0.449,
+       0.803,
+       1.0
+      ]
+     ],
+     [
+      66.0,
+      [
+       0.451,
+       0.802,
+       1.0
+      ]
+     ],
+     [
+      68.0,
+      [
+       0.523,
+       0.976,
+       1.0
+      ]
+     ],
+     [
+      70.0,
+      [
+       0.878,
+       1.0,
+       0.869
+      ]
+     ],
+     [
+      72.0,
+      [
+       0.84,
+       1.0,
+       0.827
+      ]
+     ],
+     [
+      74.0,
+      [
+       0.0,
+       1.0,
+       0.38
+      ]
+     ]
+    ]
+   }
   },
   "12": {
    "name": "Red dot stack → (=18)",
@@ -298,16 +1412,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 362007,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "R"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "13": {
    "name": "7-colour soft bands, wide →",
@@ -326,16 +1447,76 @@
     "off"
    ],
    "cycleS": 2.87,
-   "offset": 440847,
-   "frames": 86,
    "speedRecorded": 100,
    "structure": "bands ~20 LEDs, pattern repeats every ~166 LEDs (2.87 s)",
    "motionS": 2.867,
-   "clipS": 5.73,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 56.95,
+    "period": 162.48,
+    "rate50": 0.103,
+    "soft": 3,
+    "segs": [
+     [
+      "W~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ],
+     [
+      "C~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ],
+     [
+      "M~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ],
+     [
+      "Y~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ],
+     [
+      "R~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ],
+     [
+      "G~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ],
+     [
+      "B~",
+      9.5
+     ],
+     [
+      "off",
+      13.7
+     ]
+    ],
+    "phase": 4.0
+   }
   },
   "14": {
    "name": "7-colour bars ←",
@@ -354,16 +1535,75 @@
     "off"
    ],
    "cycleS": 13.6,
-   "offset": 459681,
-   "frames": 204,
    "speedRecorded": 100,
    "structure": "bar ~39 LEDs, one every 1.94 s",
    "motionS": 3.9,
-   "clipS": 13.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": -56.49,
+    "period": 768.2,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "R~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "G~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "B~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "Y~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "M~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "C~",
+      38.5
+     ],
+     [
+      "off",
+      71.2
+     ]
+    ],
+    "phase": 735.0
+   }
   },
   "15": {
    "name": "7-colour bars →",
@@ -382,16 +1622,75 @@
     "off"
    ],
    "cycleS": 13.67,
-   "offset": 504357,
-   "frames": 205,
    "speedRecorded": 100,
    "structure": "bar ~39 LEDs, one every 1.95 s",
    "motionS": 3.9,
-   "clipS": 13.67,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.37,
+    "period": 770.61,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "off",
+      71.2
+     ],
+     [
+      "W~",
+      38.8
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "C~",
+      38.8
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "M~",
+      38.8
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "Y~",
+      38.8
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "B~",
+      38.8
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "G~",
+      38.8
+     ],
+     [
+      "off",
+      71.2
+     ],
+     [
+      "R~",
+      38.8
+     ]
+    ],
+    "phase": 0.5
+   }
   },
   "16": {
    "name": "7-colour dot stack ←",
@@ -410,16 +1709,29 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 549252,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s; pile grows ~1.2 LEDs per dot",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "pile": "arrival",
+    "from": "LED73",
+    "rate50": 0.192
+   }
   },
   "17": {
    "name": "Blue-magenta gradient flow →",
@@ -432,16 +1744,322 @@
     "M"
    ],
    "cycleS": 1.33,
-   "offset": 628092,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "wavelength ~73 LEDs, 1.33 s per pass",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.3
+   "model": {
+    "type": "flow",
+    "v": 55.22,
+    "period": 74.0,
+    "rate50": 0.103,
+    "grad": [
+     [
+      0.0,
+      [
+       0.127,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      2.0,
+      [
+       0.127,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      4.0,
+      [
+       0.139,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      6.0,
+      [
+       0.18,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      8.0,
+      [
+       0.203,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      10.0,
+      [
+       0.351,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      12.0,
+      [
+       0.36,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      14.0,
+      [
+       0.423,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      16.0,
+      [
+       0.497,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      18.0,
+      [
+       0.506,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      20.0,
+      [
+       0.602,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      22.0,
+      [
+       0.631,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      24.0,
+      [
+       0.676,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      26.0,
+      [
+       0.799,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      28.0,
+      [
+       0.805,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      30.0,
+      [
+       0.867,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      32.0,
+      [
+       0.892,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      34.0,
+      [
+       0.931,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      36.0,
+      [
+       1.0,
+       0.0,
+       0.982
+      ]
+     ],
+     [
+      38.0,
+      [
+       1.0,
+       0.0,
+       0.978
+      ]
+     ],
+     [
+      40.0,
+      [
+       1.0,
+       0.0,
+       0.868
+      ]
+     ],
+     [
+      42.0,
+      [
+       1.0,
+       0.0,
+       0.854
+      ]
+     ],
+     [
+      44.0,
+      [
+       1.0,
+       0.0,
+       0.792
+      ]
+     ],
+     [
+      46.0,
+      [
+       1.0,
+       0.0,
+       0.702
+      ]
+     ],
+     [
+      48.0,
+      [
+       1.0,
+       0.0,
+       0.706
+      ]
+     ],
+     [
+      50.0,
+      [
+       1.0,
+       0.0,
+       0.682
+      ]
+     ],
+     [
+      52.0,
+      [
+       1.0,
+       0.0,
+       0.675
+      ]
+     ],
+     [
+      54.0,
+      [
+       1.0,
+       0.0,
+       0.671
+      ]
+     ],
+     [
+      56.0,
+      [
+       1.0,
+       0.551,
+       0.82
+      ]
+     ],
+     [
+      58.0,
+      [
+       1.0,
+       0.672,
+       0.838
+      ]
+     ],
+     [
+      60.0,
+      [
+       1.0,
+       0.833,
+       0.908
+      ]
+     ],
+     [
+      62.0,
+      [
+       1.0,
+       0.829,
+       0.896
+      ]
+     ],
+     [
+      64.0,
+      [
+       1.0,
+       0.67,
+       0.78
+      ]
+     ],
+     [
+      66.0,
+      [
+       1.0,
+       0.914,
+       0.814
+      ]
+     ],
+     [
+      68.0,
+      [
+       1.0,
+       0.933,
+       0.857
+      ]
+     ],
+     [
+      70.0,
+      [
+       0.342,
+       0.155,
+       1.0
+      ]
+     ],
+     [
+      72.0,
+      [
+       0.127,
+       0.0,
+       1.0
+      ]
+     ],
+     [
+      74.0,
+      [
+       0.124,
+       0.0,
+       1.0
+      ]
+     ]
+    ]
+   }
   },
   "18": {
    "name": "Red dot stack →",
@@ -454,16 +2072,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 641232,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "R"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "19": {
    "name": "Green dot stack →",
@@ -476,16 +2101,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 720072,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "G"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "20": {
    "name": "Blue dot stack →",
@@ -498,16 +2130,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 798912,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "B"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "21": {
    "name": "Yellow dot stack →",
@@ -520,16 +2159,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 877752,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "Y"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "22": {
    "name": "Magenta dot stack →",
@@ -542,16 +2188,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 956592,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "M"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "23": {
    "name": "Cyan dot stack →",
@@ -564,16 +2217,23 @@
     "off"
    ],
    "cycleS": 38.6,
-   "offset": 1035432,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "1-LED dot every 0.93 s",
    "motionS": null,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo)."
+   "note": "Stack reached 31 of 73 LEDs in the 24 s window; a full fill takes about 38.6 s (measured for effect 2 inside the 255 demo).",
+   "model": {
+    "type": "stack",
+    "v": 72.0,
+    "gap": 0.015,
+    "hold": 0.5,
+    "dots": [
+     "C"
+    ],
+    "pile": "own",
+    "from": "LED1",
+    "rate50": 0.192
+   }
   },
   "24": {
    "name": "Fine stripes G/B →",
@@ -586,16 +2246,36 @@
     "B"
    ],
    "cycleS": 0.43,
-   "offset": 1114272,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "stripe pair ~26 LEDs (~13 each), 0.45 s per pair",
    "motionS": 0.433,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.2
+   "model": {
+    "type": "flow",
+    "v": 56.66,
+    "period": 25.35,
+    "rate50": 0.103,
+    "soft": 4,
+    "segs": [
+     [
+      "G~",
+      9.5
+     ],
+     [
+      "off",
+      3.2
+     ],
+     [
+      "B~",
+      9.5
+     ],
+     [
+      "off",
+      3.2
+     ]
+    ],
+    "phase": 8.5
+   }
   },
   "25": {
    "name": "Fine stripes B/Y →",
@@ -608,16 +2288,36 @@
     "Y"
    ],
    "cycleS": 0.43,
-   "offset": 1127412,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "stripe pair ~26 LEDs (~13 each), 0.45 s per pair",
    "motionS": 0.433,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.4
+   "model": {
+    "type": "flow",
+    "v": 56.6,
+    "period": 25.4,
+    "rate50": 0.103,
+    "soft": 4,
+    "segs": [
+     [
+      "Y~",
+      9.5
+     ],
+     [
+      "off",
+      3.2
+     ],
+     [
+      "B~",
+      9.5
+     ],
+     [
+      "off",
+      3.2
+     ]
+    ],
+    "phase": 21.5
+   }
   },
   "26": {
    "name": "Fine stripes Y/M →",
@@ -630,16 +2330,28 @@
     "M"
    ],
    "cycleS": 0.47,
-   "offset": 1140552,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "stripe pair ~26 LEDs (~13 each), 0.45 s per pair",
    "motionS": 0.467,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.8
+   "model": {
+    "type": "flow",
+    "v": 56.2,
+    "period": 25.41,
+    "rate50": 0.103,
+    "soft": 5,
+    "segs": [
+     [
+      "M~",
+      12.7
+     ],
+     [
+      "Y~",
+      12.7
+     ]
+    ],
+    "phase": 21.0
+   }
   },
   "27": {
    "name": "Fine stripes M/C →",
@@ -652,16 +2364,28 @@
     "C"
    ],
    "cycleS": 0.47,
-   "offset": 1153911,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "stripe pair ~26 LEDs (~13 each), 0.45 s per pair",
    "motionS": 0.467,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.8
+   "model": {
+    "type": "flow",
+    "v": 56.2,
+    "period": 25.41,
+    "rate50": 0.103,
+    "soft": 5,
+    "segs": [
+     [
+      "C~",
+      12.7
+     ],
+     [
+      "M~",
+      12.7
+     ]
+    ],
+    "phase": 21.5
+   }
   },
   "28": {
    "name": "Fine stripes C/W →",
@@ -674,16 +2398,28 @@
     "W"
    ],
    "cycleS": 0.47,
-   "offset": 1167270,
-   "frames": 54,
    "speedRecorded": 100,
    "structure": "stripe pair ~26 LEDs (~13 each), 0.45 s per pair",
    "motionS": 0.467,
-   "clipS": 3.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.0
+   "model": {
+    "type": "flow",
+    "v": 55.67,
+    "period": 25.29,
+    "rate50": 0.103,
+    "soft": 5,
+    "segs": [
+     [
+      "W~",
+      12.7
+     ],
+     [
+      "C~",
+      12.7
+     ]
+    ],
+    "phase": 19.0
+   }
   },
   "29": {
    "name": "Centre curtain G on R",
@@ -697,16 +2433,53 @@
     "off"
    ],
    "cycleS": 1.87,
-   "offset": 1179096,
-   "frames": 84,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.867,
-   "clipS": 5.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "G",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "G",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "30": {
    "name": "Centre curtain B on G",
@@ -720,16 +2493,53 @@
     "off"
    ],
    "cycleS": 1.87,
-   "offset": 1197492,
-   "frames": 84,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.867,
-   "clipS": 5.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "phases",
+    "seq": [
+     "G"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "B",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "B",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "31": {
    "name": "Centre curtain Y on B",
@@ -743,16 +2553,53 @@
     "off"
    ],
    "cycleS": 1.9,
-   "offset": 1215888,
-   "frames": 85,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.9,
-   "clipS": 5.67,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "B"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "Y",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "Y",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "32": {
    "name": "Centre curtain M on Y",
@@ -766,16 +2613,53 @@
     "off"
    ],
    "cycleS": 1.9,
-   "offset": 1234503,
-   "frames": 86,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.9,
-   "clipS": 5.73,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "Y"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "M",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "M",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "33": {
    "name": "Centre curtain C on M",
@@ -789,16 +2673,53 @@
     "off"
    ],
    "cycleS": 1.9,
-   "offset": 1253337,
-   "frames": 86,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.9,
-   "clipS": 5.73,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "M"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "C",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "C",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "34": {
    "name": "Centre curtain W on C",
@@ -812,16 +2733,53 @@
     "off"
    ],
    "cycleS": 1.93,
-   "offset": 1272171,
-   "frames": 86,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.933,
-   "clipS": 5.73,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "C"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "W",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "W",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "35": {
    "name": "Centre curtain R on W",
@@ -835,16 +2793,53 @@
     "off"
    ],
    "cycleS": 1.9,
-   "offset": 1291005,
-   "frames": 57,
    "speedRecorded": 100,
    "structure": "centre-out, 1.9 s per cycle, half bar in 0.6 s",
    "motionS": 1.9,
-   "clipS": 3.8,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "phases",
+    "seq": [
+     "W"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.63,
+      "base": "off",
+      "fill": "c~",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "R",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.6,
+      "base": "R",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "off"
+     }
+    ]
+   }
   },
   "36": {
    "name": "Red half-bar blocks →",
@@ -857,16 +2852,27 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1303488,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "block ~37 LEDs, gap ~38 LEDs, 1.3 s per block",
    "motionS": 1.3,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 56.84,
+    "period": 74.19,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "off",
+      37
+     ],
+     [
+      "R~",
+      37
+     ]
+    ],
+    "phase": 48.5
+   }
   },
   "37": {
    "name": "Wide stripes R/G →",
@@ -879,16 +2885,27 @@
     "G"
    ],
    "cycleS": 1.33,
-   "offset": 1320570,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "stripes ~36 LEDs each, 1.33 s per pass",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.3
+   "model": {
+    "type": "flow",
+    "v": 56.06,
+    "period": 74.14,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "R",
+      37
+     ],
+     [
+      "G",
+      37
+     ]
+    ],
+    "phase": 2.5
+   }
   },
   "38": {
    "name": "Wide stripes G/B →",
@@ -901,16 +2918,27 @@
     "B"
    ],
    "cycleS": 1.33,
-   "offset": 1333710,
-   "frames": 80,
    "speedRecorded": 100,
    "structure": "stripes ~36 LEDs each, 1.33 s per pass",
    "motionS": 1.333,
-   "clipS": 5.33,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.7
+   "model": {
+    "type": "flow",
+    "v": 56.11,
+    "period": 74.31,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "G",
+      37
+     ],
+     [
+      "B",
+      37
+     ]
+    ],
+    "phase": 1.5
+   }
   },
   "39": {
    "name": "Wide stripes B/Y →",
@@ -923,16 +2951,27 @@
     "Y"
    ],
    "cycleS": 1.33,
-   "offset": 1351230,
-   "frames": 40,
    "speedRecorded": 100,
    "structure": "stripes ~36 LEDs each, 1.33 s per pass",
    "motionS": 1.333,
-   "clipS": 2.67,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.0
+   "model": {
+    "type": "flow",
+    "v": 55.43,
+    "period": 74.13,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "B",
+      37
+     ],
+     [
+      "Y",
+      37
+     ]
+    ],
+    "phase": 0.5
+   }
   },
   "40": {
    "name": "Wide stripes Y/M →",
@@ -945,16 +2984,27 @@
     "M"
    ],
    "cycleS": 1.37,
-   "offset": 1359990,
-   "frames": 40,
    "speedRecorded": 100,
    "structure": "stripes ~36 LEDs each, 1.33 s per pass",
    "motionS": 1.367,
-   "clipS": 2.67,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.0
+   "model": {
+    "type": "flow",
+    "v": 54.98,
+    "period": 74.25,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "Y",
+      37
+     ],
+     [
+      "M",
+      37
+     ]
+    ],
+    "phase": 1.0
+   }
   },
   "41": {
    "name": "Wide stripes M/C →",
@@ -967,16 +3017,27 @@
     "C"
    ],
    "cycleS": 1.37,
-   "offset": 1368750,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "stripes ~36 LEDs each, 1.33 s per pass",
    "motionS": 1.367,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.8
+   "model": {
+    "type": "flow",
+    "v": 55.0,
+    "period": 74.58,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "M",
+      37
+     ],
+     [
+      "C",
+      37
+     ]
+    ],
+    "phase": 1.5
+   }
   },
   "42": {
    "name": "Wide stripes C/W →",
@@ -989,16 +3050,27 @@
     "W"
    ],
    "cycleS": 1.37,
-   "offset": 1382109,
-   "frames": 62,
    "speedRecorded": 100,
    "structure": "stripes ~36 LEDs each, 1.33 s per pass",
    "motionS": 1.367,
-   "clipS": 4.13,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 3.7
+   "model": {
+    "type": "flow",
+    "v": 54.01,
+    "period": 73.99,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "C",
+      37
+     ],
+     [
+      "W",
+      37
+     ]
+    ],
+    "phase": 73.0
+   }
   },
   "43": {
    "name": "Red dot runner →",
@@ -1011,16 +3083,27 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1395687,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "1-LED dot, one pass per 1.3 s",
    "motionS": 1.3,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 57.18,
+    "period": 74.02,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "R",
+      3
+     ],
+     [
+      "off",
+      71
+     ]
+    ],
+    "phase": 1.5
+   }
   },
   "44": {
    "name": "Green dot on red →",
@@ -1033,16 +3116,27 @@
     "G"
    ],
    "cycleS": 1.33,
-   "offset": 1412769,
-   "frames": 80,
    "speedRecorded": 100,
    "structure": "1-2 LED dot, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 5.33,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 55.89,
+    "period": 74.17,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "G",
+      3
+     ],
+     [
+      "R",
+      71.2
+     ]
+    ],
+    "phase": 72.5
+   }
   },
   "45": {
    "name": "Blue dot on green →",
@@ -1055,16 +3149,27 @@
     "B"
    ],
    "cycleS": 1.33,
-   "offset": 1430289,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "1-2 LED dot, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.4
+   "model": {
+    "type": "flow",
+    "v": 57.01,
+    "period": 75.26,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "B",
+      3
+     ],
+     [
+      "G",
+      71.2
+     ]
+    ],
+    "phase": 74.0
+   }
   },
   "46": {
    "name": "Yellow dot on blue →",
@@ -1077,16 +3182,27 @@
     "Y"
    ],
    "cycleS": 1.33,
-   "offset": 1443429,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "1-2 LED dot, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.5
+   "model": {
+    "type": "flow",
+    "v": 55.89,
+    "period": 74.33,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "Y",
+      3
+     ],
+     [
+      "B",
+      71.2
+     ]
+    ],
+    "phase": 73.5
+   }
   },
   "47": {
    "name": "Magenta dot on yellow →",
@@ -1099,16 +3215,27 @@
     "M"
    ],
    "cycleS": 1.37,
-   "offset": 1456569,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "1-2 LED dot, one pass per 1.33 s",
    "motionS": 1.367,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.1
+   "model": {
+    "type": "flow",
+    "v": 54.43,
+    "period": 73.63,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "M",
+      3
+     ],
+     [
+      "Y",
+      71.2
+     ]
+    ],
+    "phase": 0.0
+   }
   },
   "48": {
    "name": "Cyan dot on magenta →",
@@ -1121,16 +3248,27 @@
     "C"
    ],
    "cycleS": 1.37,
-   "offset": 1469928,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "1-2 LED dot, one pass per 1.33 s",
    "motionS": 1.367,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.7
+   "model": {
+    "type": "flow",
+    "v": 54.41,
+    "period": 73.6,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "C",
+      3
+     ],
+     [
+      "M",
+      71.2
+     ]
+    ],
+    "phase": 1.5
+   }
   },
   "49": {
    "name": "White dot on cyan →",
@@ -1143,16 +3281,27 @@
     "W"
    ],
    "cycleS": 1.37,
-   "offset": 1483287,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "1-2 LED dot, one pass per 1.33 s",
    "motionS": 2.7,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.6
+   "model": {
+    "type": "flow",
+    "v": 54.64,
+    "period": 73.93,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W",
+      3
+     ],
+     [
+      "C",
+      71.2
+     ]
+    ],
+    "phase": 1.5
+   }
   },
   "50": {
    "name": "Red bouncing dot ↔",
@@ -1165,16 +3314,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1496646,
-   "frames": 89,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 2.967,
-   "clipS": 5.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "R",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "51": {
    "name": "Green bouncing dot ↔",
@@ -1187,16 +3338,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1516137,
-   "frames": 89,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 2.967,
-   "clipS": 5.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "G",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "52": {
    "name": "Blue bouncing dot ↔",
@@ -1209,16 +3362,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1535628,
-   "frames": 89,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 2.967,
-   "clipS": 5.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "B",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "53": {
    "name": "Yellow bouncing dot ↔",
@@ -1231,16 +3386,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1555119,
-   "frames": 89,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 2.967,
-   "clipS": 5.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "Y",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "54": {
    "name": "Magenta bouncing dot ↔",
@@ -1253,16 +3410,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1574610,
-   "frames": 89,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 2.967,
-   "clipS": 5.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "M",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "55": {
    "name": "Cyan bouncing dot ↔",
@@ -1275,16 +3434,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1594101,
-   "frames": 90,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 2.967,
-   "clipS": 6.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "C",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "56": {
    "name": "White bouncing dot ↔",
@@ -1297,16 +3458,18 @@
     "off"
    ],
    "cycleS": 2.97,
-   "offset": 1613811,
-   "frames": 88,
    "speedRecorded": 100,
    "structure": "1-LED dot, 2.97 s per round trip",
    "motionS": 8.867,
-   "clipS": 5.87,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "bounce",
+    "v": 49.3,
+    "fg": "W",
+    "bg": "off",
+    "width": 1,
+    "rate50": 0.091
+   }
   },
   "57": {
    "name": "Red block on black →",
@@ -1319,16 +3482,27 @@
     "off"
    ],
    "cycleS": 1.93,
-   "offset": 1633083,
-   "frames": 87,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.933,
-   "clipS": 5.8,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.77,
+    "period": 109.99,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "R~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 74.0
+   }
   },
   "58": {
    "name": "Green block on black →",
@@ -1341,16 +3515,27 @@
     "off"
    ],
    "cycleS": 1.93,
-   "offset": 1652136,
-   "frames": 88,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.933,
-   "clipS": 5.87,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.66,
+    "period": 110.2,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "G~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 74.5
+   }
   },
   "59": {
    "name": "Blue block on black →",
@@ -1363,16 +3548,27 @@
     "off"
    ],
    "cycleS": 1.93,
-   "offset": 1671408,
-   "frames": 87,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.933,
-   "clipS": 5.8,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.43,
+    "period": 109.34,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "B~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 73.5
+   }
   },
   "60": {
    "name": "Yellow block on black →",
@@ -1385,16 +3581,27 @@
     "off"
    ],
    "cycleS": 1.97,
-   "offset": 1690461,
-   "frames": 88,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.967,
-   "clipS": 5.87,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.32,
+    "period": 110.24,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "Y~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 50.0
+   }
   },
   "61": {
    "name": "Magenta block on black →",
@@ -1407,16 +3614,27 @@
     "off"
    ],
    "cycleS": 1.97,
-   "offset": 1709733,
-   "frames": 88,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.967,
-   "clipS": 5.87,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.09,
+    "period": 109.83,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "M~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 76.5
+   }
   },
   "62": {
    "name": "Cyan block on black →",
@@ -1429,16 +3647,27 @@
     "off"
    ],
    "cycleS": 1.97,
-   "offset": 1729005,
-   "frames": 88,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.967,
-   "clipS": 5.87,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 55.86,
+    "period": 109.58,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "C~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 75.0
+   }
   },
   "63": {
    "name": "White block on black →",
@@ -1451,16 +3680,27 @@
     "off"
    ],
    "cycleS": 1.97,
-   "offset": 1748277,
-   "frames": 89,
    "speedRecorded": 100,
    "structure": "block ~34 LEDs, one every 1.95 s",
    "motionS": 1.967,
-   "clipS": 5.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 55.29,
+    "period": 109.34,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      34.5
+     ],
+     [
+      "off",
+      75.5
+     ]
+    ],
+    "phase": 76.5
+   }
   },
   "64": {
    "name": "Slow thin dot on red →",
@@ -1473,17 +3713,28 @@
     "G"
    ],
    "cycleS": 3.03,
-   "offset": 1767768,
-   "frames": 91,
    "speedRecorded": 100,
    "structure": "1-LED dot, one pass per 1.5 s",
    "motionS": null,
-   "clipS": 6.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0,
-   "note": "Dot is thin and faint in the capture; its colour (green) is a weak reading."
+   "note": "Dot is thin and faint in the capture; its colour (green) is a weak reading.",
+   "model": {
+    "type": "flow",
+    "v": 48.48,
+    "period": 74.0,
+    "rate50": 0.091,
+    "segs": [
+     [
+      "G~",
+      1
+     ],
+     [
+      "R",
+      73
+     ]
+    ],
+    "phase": 4.0
+   }
   },
   "65": {
    "name": "Slow thin dot on green →",
@@ -1496,17 +3747,28 @@
     "B"
    ],
    "cycleS": 1.53,
-   "offset": 1787697,
-   "frames": 68,
    "speedRecorded": 100,
    "structure": "1-LED dot, one pass per 1.5 s",
    "motionS": 1.533,
-   "clipS": 4.53,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0,
-   "note": "Dot is thin and faint in the capture; its colour (blue) is a weak reading."
+   "note": "Dot is thin and faint in the capture; its colour (blue) is a weak reading.",
+   "model": {
+    "type": "flow",
+    "v": 48.48,
+    "period": 74.0,
+    "rate50": 0.091,
+    "segs": [
+     [
+      "B~",
+      1
+     ],
+     [
+      "G",
+      73
+     ]
+    ],
+    "phase": 73.5
+   }
   },
   "66": {
    "name": "Slow thin dot on blue →",
@@ -1519,17 +3781,28 @@
     "Y"
    ],
    "cycleS": 1.5,
-   "offset": 1802589,
-   "frames": 68,
    "speedRecorded": 100,
    "structure": "1-LED dot, one pass per 1.5 s",
    "motionS": null,
-   "clipS": 4.53,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.6,
-   "note": "Dot is thin and faint in the capture; its colour (yellow) is a weak reading."
+   "note": "Dot is thin and faint in the capture; its colour (yellow) is a weak reading.",
+   "model": {
+    "type": "flow",
+    "v": 48.76,
+    "period": 74.0,
+    "rate50": 0.091,
+    "segs": [
+     [
+      "Y~",
+      1
+     ],
+     [
+      "B",
+      73
+     ]
+    ],
+    "phase": 72.5
+   }
   },
   "67": {
    "name": "Slow thin dot on yellow →",
@@ -1542,17 +3815,28 @@
     "M"
    ],
    "cycleS": 1.53,
-   "offset": 1817481,
-   "frames": 70,
    "speedRecorded": 100,
    "structure": "1-LED dot, one pass per 1.5 s",
    "motionS": null,
-   "clipS": 4.67,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.9,
-   "note": "Dot is thin and faint in the capture; its colour (magenta) is a weak reading."
+   "note": "Dot is thin and faint in the capture; its colour (magenta) is a weak reading.",
+   "model": {
+    "type": "flow",
+    "v": 47.9,
+    "period": 74.0,
+    "rate50": 0.091,
+    "segs": [
+     [
+      "M~",
+      1
+     ],
+     [
+      "Y",
+      73
+     ]
+    ],
+    "phase": 72.0
+   }
   },
   "68": {
    "name": "Green comet →",
@@ -1566,16 +3850,35 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1832811,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "bar ~10 LEDs, one per 1.3 s",
    "motionS": 1.3,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 56.84,
+    "period": 73.58,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      2
+     ],
+     [
+      "G~",
+      6
+     ],
+     [
+      "W~",
+      2
+     ],
+     [
+      "off",
+      63.7
+     ]
+    ],
+    "phase": 72.0
+   }
   },
   "69": {
    "name": "Blue comet →",
@@ -1589,16 +3892,35 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1849893,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "bar ~10 LEDs, one per 1.3 s",
    "motionS": 1.3,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 57.07,
+    "period": 73.74,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      2
+     ],
+     [
+      "B~",
+      6
+     ],
+     [
+      "W~",
+      2
+     ],
+     [
+      "off",
+      63.7
+     ]
+    ],
+    "phase": 0.0
+   }
   },
   "70": {
    "name": "Yellow comet →",
@@ -1612,16 +3934,35 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1866975,
-   "frames": 39,
    "speedRecorded": 100,
    "structure": "bar ~10 LEDs, one per 1.3 s",
    "motionS": 1.3,
-   "clipS": 2.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 56.84,
+    "period": 73.73,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      2
+     ],
+     [
+      "Y~",
+      6
+     ],
+     [
+      "W~",
+      2
+     ],
+     [
+      "off",
+      63.7
+     ]
+    ],
+    "phase": 73.0
+   }
   },
   "71": {
    "name": "Magenta comet →",
@@ -1635,16 +3976,35 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1875516,
-   "frames": 39,
    "speedRecorded": 100,
    "structure": "bar ~10 LEDs, one per 1.3 s",
    "motionS": 1.3,
-   "clipS": 2.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "flow",
+    "v": 56.61,
+    "period": 73.43,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      2
+     ],
+     [
+      "M~",
+      6
+     ],
+     [
+      "W~",
+      2
+     ],
+     [
+      "off",
+      63.7
+     ]
+    ],
+    "phase": 70.0
+   }
   },
   "72": {
    "name": "Cyan comet →",
@@ -1658,16 +4018,35 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1884057,
-   "frames": 39,
    "speedRecorded": 100,
    "structure": "bar ~10 LEDs, one per 1.3 s",
    "motionS": 1.3,
-   "clipS": 2.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 56.95,
+    "period": 73.87,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      2
+     ],
+     [
+      "C~",
+      6
+     ],
+     [
+      "W~",
+      2
+     ],
+     [
+      "off",
+      63.7
+     ]
+    ],
+    "phase": 0.0
+   }
   },
   "73": {
    "name": "White comet →",
@@ -1681,16 +4060,35 @@
     "off"
    ],
    "cycleS": 1.3,
-   "offset": 1892598,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "bar ~10 LEDs, one per 1.3 s",
    "motionS": 1.3,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1
+   "model": {
+    "type": "flow",
+    "v": 56.95,
+    "period": 73.88,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W~",
+      2
+     ],
+     [
+      "W~",
+      6
+     ],
+     [
+      "W~",
+      2
+     ],
+     [
+      "off",
+      63.7
+     ]
+    ],
+    "phase": 73.0
+   }
   },
   "74": {
    "name": "Double dot on red →",
@@ -1702,17 +4100,36 @@
     "R"
    ],
    "cycleS": 1.33,
-   "offset": 1909680,
-   "frames": 79,
    "speedRecorded": 100,
    "structure": "two 1-LED dots ~4 LEDs apart, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 5.27,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0,
-   "note": "Dot colours not resolved."
+   "note": "Dot colours not resolved.",
+   "model": {
+    "type": "flow",
+    "v": 55.99,
+    "period": 73.73,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "G",
+      1
+     ],
+     [
+      "R",
+      3.5
+     ],
+     [
+      "G",
+      1
+     ],
+     [
+      "R",
+      68.2
+     ]
+    ],
+    "phase": 72.0
+   }
   },
   "75": {
    "name": "Double dot on green →",
@@ -1724,17 +4141,36 @@
     "G"
    ],
    "cycleS": 1.33,
-   "offset": 1926981,
-   "frames": 79,
    "speedRecorded": 100,
    "structure": "two 1-LED dots ~4 LEDs apart, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 5.27,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.1,
-   "note": "Dot colours not resolved."
+   "note": "Dot colours not resolved.",
+   "model": {
+    "type": "flow",
+    "v": 55.77,
+    "period": 73.44,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "B",
+      1
+     ],
+     [
+      "G",
+      3.5
+     ],
+     [
+      "B",
+      1
+     ],
+     [
+      "G",
+      68.2
+     ]
+    ],
+    "phase": 73.0
+   }
   },
   "76": {
    "name": "Double dot on blue →",
@@ -1746,17 +4182,36 @@
     "B"
    ],
    "cycleS": 1.33,
-   "offset": 1944282,
-   "frames": 79,
    "speedRecorded": 100,
    "structure": "two 1-LED dots ~4 LEDs apart, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 5.27,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.7,
-   "note": "Dot colours not resolved."
+   "note": "Dot colours not resolved.",
+   "model": {
+    "type": "flow",
+    "v": 55.99,
+    "period": 73.87,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "Y",
+      1
+     ],
+     [
+      "B",
+      3.5
+     ],
+     [
+      "Y",
+      1
+     ],
+     [
+      "B",
+      68.2
+     ]
+    ],
+    "phase": 73.5
+   }
   },
   "77": {
    "name": "Double dot on yellow →",
@@ -1768,17 +4223,36 @@
     "Y"
    ],
    "cycleS": 1.33,
-   "offset": 1961583,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "two 1-LED dots ~4 LEDs apart, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.0,
-   "note": "Dot colours not resolved."
+   "note": "Dot colours not resolved.",
+   "model": {
+    "type": "flow",
+    "v": 54.67,
+    "period": 73.73,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "M",
+      1
+     ],
+     [
+      "Y",
+      3.5
+     ],
+     [
+      "M",
+      1
+     ],
+     [
+      "Y",
+      68.2
+     ]
+    ],
+    "phase": 71.5
+   }
   },
   "78": {
    "name": "Double dot on magenta →",
@@ -1790,17 +4264,36 @@
     "M"
    ],
    "cycleS": 1.33,
-   "offset": 1974723,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "two 1-LED dots ~4 LEDs apart, one pass per 1.33 s",
    "motionS": 1.333,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.5,
-   "note": "Dot colours not resolved."
+   "note": "Dot colours not resolved.",
+   "model": {
+    "type": "flow",
+    "v": 54.56,
+    "period": 73.43,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "C",
+      1
+     ],
+     [
+      "M",
+      3.5
+     ],
+     [
+      "C",
+      1
+     ],
+     [
+      "M",
+      68.2
+     ]
+    ],
+    "phase": 71.0
+   }
   },
   "79": {
    "name": "Double dot on cyan →",
@@ -1812,17 +4305,36 @@
     "C"
    ],
    "cycleS": 1.37,
-   "offset": 1987863,
-   "frames": 61,
    "speedRecorded": 100,
    "structure": "two 1-LED dots ~4 LEDs apart, one pass per 1.33 s",
    "motionS": 2.7,
-   "clipS": 4.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 3.1,
-   "note": "Dot colours not resolved."
+   "note": "Dot colours not resolved.",
+   "model": {
+    "type": "flow",
+    "v": 54.55,
+    "period": 73.81,
+    "rate50": 0.103,
+    "segs": [
+     [
+      "W",
+      1
+     ],
+     [
+      "C",
+      3.5
+     ],
+     [
+      "W",
+      1
+     ],
+     [
+      "C",
+      68.2
+     ]
+    ],
+    "phase": 72.5
+   }
   },
   "80": {
    "name": "Bouncing curtain R/G ↔",
@@ -1835,16 +4347,63 @@
     "G"
    ],
    "cycleS": 2.5,
-   "offset": 2001222,
-   "frames": 76,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.5,
-   "clipS": 5.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "G",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "G",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "G",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "G",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "81": {
    "name": "Bouncing curtain G/B ↔",
@@ -1857,16 +4416,63 @@
     "B"
    ],
    "cycleS": 2.5,
-   "offset": 2017866,
-   "frames": 76,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.5,
-   "clipS": 5.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.3
+   "model": {
+    "type": "phases",
+    "seq": [
+     "G"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "B",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "B",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "B",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "B",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "82": {
    "name": "Bouncing curtain B/Y ↔",
@@ -1879,16 +4485,63 @@
     "Y"
    ],
    "cycleS": 2.53,
-   "offset": 2034510,
-   "frames": 76,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.533,
-   "clipS": 5.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.7
+   "model": {
+    "type": "phases",
+    "seq": [
+     "B"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "Y",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "Y",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "Y",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "Y",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "83": {
    "name": "Bouncing curtain Y/M ↔",
@@ -1901,16 +4554,63 @@
     "M"
    ],
    "cycleS": 2.57,
-   "offset": 2051154,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.567,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.5
+   "model": {
+    "type": "phases",
+    "seq": [
+     "Y"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "M",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "M",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "M",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "M",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "84": {
    "name": "Bouncing curtain M/C ↔",
@@ -1923,16 +4623,63 @@
     "C"
    ],
    "cycleS": 2.57,
-   "offset": 2068236,
-   "frames": 77,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.567,
-   "clipS": 5.13,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.6
+   "model": {
+    "type": "phases",
+    "seq": [
+     "M"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "C",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "C",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "C",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "C",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "85": {
    "name": "Bouncing curtain C/W ↔",
@@ -1945,16 +4692,63 @@
     "W"
    ],
    "cycleS": 2.6,
-   "offset": 2085099,
-   "frames": 78,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.6,
-   "clipS": 5.2,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.8
+   "model": {
+    "type": "phases",
+    "seq": [
+     "C"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "W",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "W",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "W",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "W",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "86": {
    "name": "Bouncing curtain W/off ↔",
@@ -1967,16 +4761,63 @@
     "off"
    ],
    "cycleS": 2.53,
-   "offset": 2102181,
-   "frames": 76,
    "speedRecorded": 100,
    "structure": "2.5 s per cycle, edges cross a half bar in 0.6 s",
    "motionS": 2.533,
-   "clipS": 5.07,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.2
+   "model": {
+    "type": "phases",
+    "seq": [
+     "W"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "off",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "off",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "off",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "off",
+      "fill": "c",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.02,
+      "base": "c"
+     }
+    ]
+   }
   },
   "87": {
    "name": "Pixel shimmer R/G",
@@ -1989,17 +4830,19 @@
     "G"
    ],
    "cycleS": 1.17,
-   "offset": 2118825,
-   "frames": 52,
    "speedRecorded": 100,
    "structure": "alternating single pixels, swap rate above 30 Hz",
    "motionS": 1.167,
-   "clipS": 3.47,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.8,
-   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap."
+   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap.",
+   "model": {
+    "type": "shimmer",
+    "a": "R",
+    "b": "G",
+    "swapS": 0.037,
+    "duty": 0.3,
+    "rate50": 0.103
+   }
   },
   "88": {
    "name": "Pixel shimmer G/B",
@@ -2012,17 +4855,19 @@
     "B"
    ],
    "cycleS": 1.17,
-   "offset": 2130213,
-   "frames": 35,
    "speedRecorded": 100,
    "structure": "alternating single pixels, swap rate above 30 Hz",
    "motionS": 0.7,
-   "clipS": 2.33,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.9,
-   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap."
+   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap.",
+   "model": {
+    "type": "shimmer",
+    "a": "G",
+    "b": "B",
+    "swapS": 0.037,
+    "duty": 0.3,
+    "rate50": 0.103
+   }
   },
   "89": {
    "name": "Pixel shimmer B/Y",
@@ -2035,17 +4880,19 @@
     "Y"
    ],
    "cycleS": 0.47,
-   "offset": 2137878,
-   "frames": 64,
    "speedRecorded": 100,
    "structure": "alternating single pixels, swap rate above 30 Hz",
    "motionS": 0.467,
-   "clipS": 4.27,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.0,
-   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap."
+   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap.",
+   "model": {
+    "type": "shimmer",
+    "a": "B",
+    "b": "Y",
+    "swapS": 0.037,
+    "duty": 0.3,
+    "rate50": 0.103
+   }
   },
   "90": {
    "name": "Pixel shimmer Y/M",
@@ -2058,17 +4905,19 @@
     "M"
    ],
    "cycleS": 0.4,
-   "offset": 2151894,
-   "frames": 66,
    "speedRecorded": 100,
    "structure": "alternating single pixels, swap rate above 30 Hz",
    "motionS": 0.4,
-   "clipS": 4.4,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.6,
-   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap."
+   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap.",
+   "model": {
+    "type": "shimmer",
+    "a": "Y",
+    "b": "M",
+    "swapS": 0.037,
+    "duty": 0.3,
+    "rate50": 0.103
+   }
   },
   "91": {
    "name": "Pixel shimmer M/C",
@@ -2081,17 +4930,19 @@
     "C"
    ],
    "cycleS": 0.4,
-   "offset": 2166348,
-   "frames": 66,
    "speedRecorded": 100,
    "structure": "alternating single pixels, swap rate above 30 Hz",
    "motionS": 0.4,
-   "clipS": 4.4,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 2.6,
-   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap."
+   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap.",
+   "model": {
+    "type": "shimmer",
+    "a": "M",
+    "b": "C",
+    "swapS": 0.037,
+    "duty": 0.3,
+    "rate50": 0.103
+   }
   },
   "92": {
    "name": "Pixel shimmer C/W",
@@ -2104,17 +4955,19 @@
     "W"
    ],
    "cycleS": 0.4,
-   "offset": 2180802,
-   "frames": 60,
    "speedRecorded": 100,
    "structure": "alternating single pixels, swap rate above 30 Hz",
    "motionS": 0.4,
-   "clipS": 4.0,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 4.0,
-   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap."
+   "note": "Aliased: the swap is faster than the 30 fps capture, so the clip shows the beat pattern, not each swap.",
+   "model": {
+    "type": "shimmer",
+    "a": "C",
+    "b": "W",
+    "swapS": 0.037,
+    "duty": 0.3,
+    "rate50": 0.103
+   }
   },
   "93": {
    "name": "7-colour cross-fade",
@@ -2132,16 +4985,30 @@
     "C"
    ],
    "cycleS": 16.33,
-   "offset": 2193942,
-   "frames": 245,
    "speedRecorded": 100,
    "structure": "2.33 s per colour",
    "motionS": 16.333,
-   "clipS": 16.33,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "W",
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C"
+    ],
+    "rate50": 0.73,
+    "steps": [
+     {
+      "d": 2.333,
+      "base": "c",
+      "mix": "n"
+     }
+    ]
+   }
   },
   "94": {
    "name": "7-colour breathe",
@@ -2159,16 +5026,46 @@
     "W"
    ],
    "cycleS": 25.4,
-   "offset": 2247597,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "~3.6 s per colour",
    "motionS": 14.333,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "Cycle is ~25.4 s; the 24 s window misses the last ~1.4 s (white fading out)."
+   "note": "Cycle is ~25.4 s; the 24 s window misses the last ~1.4 s (white fading out).",
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.2,
+    "steps": [
+     {
+      "d": 1.55,
+      "base": "c",
+      "env": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.55,
+      "base": "c"
+     },
+     {
+      "d": 1.53,
+      "base": "c",
+      "env": [
+       1,
+       0
+      ]
+     }
+    ]
+   }
   },
   "95": {
    "name": "7-colour fast strobe",
@@ -2186,16 +5083,30 @@
     "W"
    ],
    "cycleS": 1.03,
-   "offset": 2326437,
-   "frames": 360,
    "speedRecorded": 100,
    "structure": "~0.1 s per colour",
    "motionS": 0.267,
-   "clipS": 24.0,
-   "loops": false,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "note": "Aliased: colour changes are near the 30 fps capture rate, so the recorded order is irregular."
+   "note": "Aliased: colour changes are near the 30 fps capture rate, so the recorded order is irregular.",
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.11,
+    "steps": [
+     {
+      "d": 0.0378,
+      "base": "c"
+     }
+    ]
+   }
   },
   "96": {
    "name": "7-colour jump + runner dot",
@@ -2213,16 +5124,34 @@
     "C"
    ],
    "cycleS": 21.6,
-   "offset": 2405277,
-   "frames": 324,
    "speedRecorded": 100,
    "structure": "3.1 s per colour; 1-LED dot, one round trip per colour",
    "motionS": 21.6,
-   "clipS": 21.6,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 3.4
+   "model": {
+    "type": "phases",
+    "seq": [
+     "W",
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C"
+    ],
+    "rate50": 0.097,
+    "steps": [
+     {
+      "d": 3.1,
+      "base": "c",
+      "dot": {
+       "v": 46.5,
+       "c": "n",
+       "w": 2
+      }
+     }
+    ]
+   }
   },
   "97": {
    "name": "7-colour wipe ↔ alternating",
@@ -2240,16 +5169,40 @@
     "W"
    ],
    "cycleS": 17.83,
-   "offset": 2476233,
-   "frames": 268,
    "speedRecorded": 100,
    "structure": "1.27 s per wipe, 14 wipes per full cycle",
    "motionS": 17.833,
-   "clipS": 17.87,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "alt": true,
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 1.22,
+      "base": "p",
+      "fill": "c",
+      "from": "start",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.054,
+      "base": "c"
+     }
+    ]
+   }
   },
   "98": {
    "name": "7-colour curtain criss-cross",
@@ -2267,16 +5220,49 @@
     "W"
    ],
    "cycleS": 8.97,
-   "offset": 2534925,
-   "frames": 134,
    "speedRecorded": 100,
    "structure": "1.28 s per colour",
    "motionS": 8.967,
-   "clipS": 8.93,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 1.2
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.1,
+    "steps": [
+     {
+      "d": 0.62,
+      "base": "c",
+      "fill": "p",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.62,
+      "base": "p",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.04,
+      "base": "c"
+     }
+    ]
+   }
   },
   "99": {
    "name": "7-colour wedge centre-out",
@@ -2295,16 +5281,39 @@
     "off"
    ],
    "cycleS": 4.4,
-   "offset": 2564271,
-   "frames": 66,
    "speedRecorded": 100,
    "structure": "0.63 s per colour",
    "motionS": 4.4,
-   "clipS": 4.4,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.103,
+    "steps": [
+     {
+      "d": 0.6,
+      "base": "off",
+      "fill": "c",
+      "from": "centre",
+      "a": [
+       0,
+       1
+      ]
+     },
+     {
+      "d": 0.03,
+      "base": "c"
+     }
+    ]
+   }
   },
   "100": {
    "name": "7-colour wedge ends-in",
@@ -2323,16 +5332,39 @@
     "off"
    ],
    "cycleS": 4.37,
-   "offset": 2578725,
-   "frames": 66,
    "speedRecorded": 100,
    "structure": "0.63 s per colour",
    "motionS": 4.367,
-   "clipS": 4.4,
-   "loops": true,
-   "fullCycleCaptured": true,
    "source": "own recording",
-   "seamMAE": 0.0
+   "model": {
+    "type": "phases",
+    "seq": [
+     "R",
+     "G",
+     "B",
+     "Y",
+     "M",
+     "C",
+     "W"
+    ],
+    "rate50": 0.103,
+    "steps": [
+     {
+      "d": 0.03,
+      "base": "c"
+     },
+     {
+      "d": 0.6,
+      "base": "c",
+      "fill": "off",
+      "from": "ends",
+      "a": [
+       0,
+       1
+      ]
+     }
+    ]
+   }
   },
   "255": {
    "name": "Auto demo (cycles effects)",
@@ -2344,16 +5376,15 @@
     "all"
    ],
    "cycleS": null,
-   "offset": 2593179,
-   "frames": 900,
    "speedRecorded": 100,
    "structure": "each effect ~10 s or one full cycle, whichever is longer",
    "motionS": 0.7,
-   "clipS": 60.0,
-   "loops": false,
-   "fullCycleCaptured": false,
    "source": "own recording",
-   "note": "The 60 s recording covers only effects 1-3 and the start of 4."
+   "note": "The 60 s recording covers only effects 1-3 and the start of 4.",
+   "model": {
+    "type": "demo",
+    "note": "plays 1..100 in turn: 10.2 s each, or one full cycle when longer"
+   }
   }
  }
 }

@@ -3,7 +3,7 @@
 // brightness, LED 1 first (the caller applies brightness).
 //
 // Effects, music, two-colour and zones previews come from the camera-measured models in
-// models.js (effects replay the recorded clip); scenes delegate to scenes.js, which uses the
+// models.js (effects are parametric models fitted to the footage); scenes delegate to scenes.js, which uses the
 // same models, so a scene preview looks like the bar.
 import { effectModel, musicModel, settledModel, zonesModel, grooveLevel, micToVolume, hsvInto } from './models.js';
 import { scenePreview } from './scenes.js';

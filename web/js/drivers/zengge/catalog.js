@@ -1,12 +1,12 @@
 // Names, descriptions and measured timings for everything the bar can show, from camera
 // recordings of the real bar (web/data/*.json, made by capture/analysis/*).
 //
-// The JSON + clip data is loaded lazily (loadData / setData). Everything here also has a small
+// The JSON (+ music.bin) data is loaded lazily (loadData / setData). Everything here also has a small
 // synchronous fallback so the UI can render before the data arrives; when it lands the objects
 // below are updated in place and `catalogEvents` fires 'ready'.
 // Directions: "toward LED73" = away from the controller end.
 
-export const DATA = { ready: false, effects: null, effectsBin: null, music: null, musicBin: null, modes: null };
+export const DATA = { ready: false, effects: null, music: null, musicBin: null, modes: null };
 export const catalogEvents = new EventTarget();
 
 // ---------- effect families (filter chips) ----------
@@ -148,21 +148,19 @@ export const zoneTick = speed => {
 };
 /** Strobe on+off period in seconds (one lit tick, one dark tick). */
 export const strobePeriod = speed => 2 * zoneTick(speed);
-/** Built-in effect clips were recorded at speed 100: playback rate for another speed. */
-export const effectRate = speed => runSpeed(speed) / runSpeed(100);
 
 // ---------- data loading ----------
 let loading = null;
 const fail = err => { loading = null; console.warn('LED bar data not loaded:', err?.message || err); };
 
-/** Fetch web/data/* once (JSON + .bin as ArrayBuffer). Resolves to DATA. */
+/** Fetch web/data/* once (JSON + music.bin as ArrayBuffer). Resolves to DATA. */
 export function loadData() {
   if (DATA.ready) return Promise.resolve(DATA);
   if (loading) return loading;
   const base = new URL('../../../data/', import.meta.url);
   const get = (f, bin) => fetch(new URL(f, base)).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return bin ? r.arrayBuffer() : r.json(); });
-  loading = Promise.all([get('effects.json'), get('effects.bin', true), get('music.json'), get('music.bin', true), get('modes.json')])
-    .then(([effects, eb, music, mb, modes]) => setData({ effects, effectsBin: eb, music, musicBin: mb, modes }))
+  loading = Promise.all([get('effects.json'), get('music.json'), get('music.bin', true), get('modes.json')])
+    .then(([effects, music, mb, modes]) => setData({ effects, music, musicBin: mb, modes }))
     .catch(fail);
   return loading;
 }
@@ -170,8 +168,8 @@ export function loadData() {
 const bytes = b => (!b ? null : b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
 
 /** Install the data (also used by tests that read the files from disk). */
-export function setData({ effects, effectsBin, music, musicBin, modes }) {
-  Object.assign(DATA, { effects, music, modes, effectsBin: bytes(effectsBin), musicBin: bytes(musicBin) });
+export function setData({ effects, music, musicBin, modes }) {
+  Object.assign(DATA, { effects, music, modes, musicBin: bytes(musicBin) });
   for (const e of EFFECTS) {
     const d = effects?.effects?.[e.n];
     if (!d) continue;

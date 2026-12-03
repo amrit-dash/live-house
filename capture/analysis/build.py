@@ -1,4 +1,7 @@
-"""Build the in-app replay clips: web/data/effects.bin + effects.json, and analysis/effects_sheet.png.
+"""SUPERSEDED: the app no longer replays clips (effects.bin was dropped); effects are parametric
+models written by fxbuild.py. Running this rewrites effects.json without models: run fxbuild.py after.
+
+Build the in-app replay clips: web/data/effects.bin + effects.json, and analysis/effects_sheet.png.
 
 Per effect: pick the shortest seamless loop that covers the full colour cycle (a few repeats of it
 when it is shorter than ~4 s, the whole recording when there is no loop), denoise (temporal median

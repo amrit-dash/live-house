@@ -3,14 +3,12 @@
 // 0..1 at full brightness, LED 1 first. Used by preview.js (live preview, thumbnails) and
 // scenes.js (scene previews), so both draw the same thing.
 //
-//   effectModel   built-in effects (42): replays the recorded clip, time-scaled by speed
+//   effectModel   built-in effects (42): parametric per-effect models (effects.json `model`)
 //   musicModel    music patterns (73): per-pattern model from music.json driven by a 0-100 level
 //   settledModel  two-colour modes (41) per modes.json
 //   zonesModel    per-LED colours (59): still / running (hard 1-LED steps) / strobe / sparkle
-import { DATA, runSpeed, zoneTick, effectRate, SETTLED, zoneMotion } from './catalog.js';
+import { DATA, runSpeed, zoneTick, SETTLED, zoneMotion } from './catalog.js';
 
-const LIN = new Float32Array(256);
-for (let i = 0; i < 256; i++) LIN[i] = Math.pow(i / 255, 2.2);   // clip bytes are gamma-2.2 encoded
 const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 const mod = (a, m) => ((a % m) + m) % m;
 const hash = x => { const s = Math.sin(x * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
@@ -37,106 +35,216 @@ export function hsvInto(out, o, h, s, v) {
 }
 
 // =====================================================================================
-// Built-in effects: clip replay
+// Built-in effects: parametric models (effects.json effects[n].model, fitted to camera footage
+// at speed 100 and 50 by capture/analysis/fxbuild.py). Positions are continuous (box-filtered
+// over each LED), so slow speeds glide instead of jumping between recorded frames.
+//   Every model's times / speeds are given at speed byte 100; `rate50` = how fast the effect's
+//   clock runs at speed 50 relative to 100 (log-linear between, running-water shape below 50).
 // =====================================================================================
-const FPS = 15, CLIP_LEDS = 73;
-// Effects whose own recording stopped before the pile was full: they are effect 2's complete
-// 38.6 s cycle recoloured (single-colour stacks) or mirrored (16 stacks at the LED 1 end).
-const RECOLOUR = { 12: [1, 0, 0], 18: [1, 0, 0], 19: [0, 1, 0], 20: [0, 0, 1], 21: [1, 1, 0], 22: [1, 0, 1], 23: [0, 1, 1] };
-const clipCache = new Map();
+const L73 = 73, DIM = 0.4;
+const NAMED = { off: [0, 0, 0], R: [1, 0, 0], G: [0, 1, 0], B: [0, 0, 1], Y: [1, 1, 0], M: [1, 0, 1], C: [0, 1, 1], W: [1, 1, 1] };
+/** 'R' full, 'R~' dim (~40 % drive), 'off', or [r,g,b] linear. */
+function colOf(c) {
+  if (Array.isArray(c)) return c;
+  if (!c || c === 'off') return NAMED.off;
+  const dim = c.endsWith('~'), b = NAMED[dim ? c.slice(0, -1) : c] || NAMED.W, k = dim ? DIM : 1;
+  return [b[0] * k, b[1] * k, b[2] * k];
+}
+const dimOf = c => [c[0] * DIM, c[1] * DIM, c[2] * DIM];
 
-function clipInfo(id) {
-  if (clipCache.has(id)) return clipCache.get(id);
-  const meta = DATA.effects?.effects?.[id];
-  if (!meta || !DATA.effectsBin) return null;
-  let info;
-  if (RECOLOUR[id] || id === 16) {
-    const base = clipInfo(2);
-    if (!base) return null;
-    info = { ...base, recolour: RECOLOUR[id] || null, mirror: id === 16 };
-  } else if (id === 255) {
-    info = demoInfo();
-  } else {
-    const s = meta.dir === 'toward LED73' ? 1 : meta.dir === 'toward LED1' ? -1 : 0;
-    const clipS = meta.frames / FPS;
-    const period = !meta.loops && meta.cycleS > clipS ? meta.cycleS : clipS;   // 94: fade out the missing tail
-    info = {
-      off: meta.offset, frames: meta.frames, K: Math.max(meta.frames, Math.round(period * FPS)), s,
-      d: (meta.ledsPerSec || 0) / FPS,
-      // Hard colour changes stay hard; fades and both-way motion blend between frames.
-      near: /strobe|shimmer|jump/.test(meta.family), recolour: null, mirror: false,
-    };
-  }
-  clipCache.set(id, info);
-  return info;
+/** Effect-clock multiplier for a speed byte (1 at speed 100). */
+export function effectClock(model, speed) {
+  const s = Math.max(1, Math.min(100, Number(speed) || 50));
+  const r50 = model?.rate50 ?? runSpeed(50) / runSpeed(100);
+  if (s >= 50) return Math.pow(r50, (100 - s) / 50);
+  const a = Math.log(r50) / Math.log(runSpeed(50) / runSpeed(100));
+  return r50 * Math.pow(runSpeed(s) / runSpeed(50), a);
 }
 
-/** 255: the bar plays every effect in turn (~10 s each, or one full cycle of long effects). */
-function demoInfo() {
-  const seq = [];
-  let total = 0;
-  for (let id = 1; id <= 100; id++) {
-    const m = DATA.effects.effects[id], c = RECOLOUR[id] || id === 16 ? DATA.effects.effects[2].cycleS : m?.cycleS || 10;
-    const dur = c >= 10 ? c : Math.ceil(10 / c) * c;
-    seq.push([id, total, dur]); total += dur;
-  }
-  return { demo: true, seq, total };
-}
+/** Coverage of LED cell [x-0.5, x+0.5] by the interval [a, b]. */
+const cover = (x, a, b) => Math.max(0, Math.min(x + 0.5, b) - Math.max(x - 0.5, a));
 
-/** Write LED j of clip frame k (k ≥ frames = fading tail) into out at i, weighted. */
-function addFrame(info, k, j, out, i, w) {
-  const bin = DATA.effectsBin;
-  let g = w;
-  if (k >= info.frames) { g *= clamp01(1 - (k - info.frames + 1) / Math.max(1, info.K - info.frames)); k = info.frames - 1; }
-  if (info.mirror) j = CLIP_LEDS - 1 - j;
-  const b = info.off + (k * CLIP_LEDS + j) * 3, o = i * 3;
-  if (info.recolour) {
-    const v = LIN[Math.max(bin[b], bin[b + 1], bin[b + 2])] * g, c = info.recolour;
-    out[o] += c[0] * v; out[o + 1] += c[1] * v; out[o + 2] += c[2] * v;
-  } else {
-    out[o] += LIN[bin[b]] * g; out[o + 1] += LIN[bin[b + 1]] * g; out[o + 2] += LIN[bin[b + 2]] * g;
-  }
-}
-
-/** u = clip time (s, at the recorded speed 100). Between frames: motion-compensated for directional
- *  effects (shift the nearer frame by the measured LEDs/frame, whole-LED steps like the bar),
- *  nearest frame for hard cuts, linear blend for fades / curtains. */
-function renderClip(info, u, out, n) {
-  if (info.demo) {
-    const x = mod(u, info.total);
-    let k = 0; while (k < info.seq.length - 1 && x >= info.seq[k + 1][1]) k++;
-    const [id, start] = info.seq[k];
-    const sub = clipInfo(id);
-    if (sub) renderClip(sub, x - start, out, n); else out.fill(0);
-    return;
-  }
-  out.fill(0);
-  const x = mod(u * FPS, info.K), k = Math.floor(x), fr = x - k, k1 = (k + 1) % info.K;
-  const last = CLIP_LEDS - 1, sc = n > 1 ? last / (n - 1) : 0;
-  const shA = Math.round(fr * info.d), shB = Math.round((1 - fr) * info.d);
-  for (let i = 0; i < n; i++) {
-    const j = Math.round(i * sc);
-    if (info.s && info.d) {
-      const ja = j - info.s * shA, jb = j + info.s * shB;
-      const okA = ja >= 0 && ja <= last, okB = jb >= 0 && jb <= last;
-      if (fr < 0.5 ? okA : !okB) addFrame(info, k, okA ? ja : j, out, i, 1);
-      else addFrame(info, k1, okB ? jb : j, out, i, 1);
-    } else if (info.near) {
-      addFrame(info, fr < 0.5 ? k : k1, j, out, i, 1);
-    } else {
-      addFrame(info, k, j, out, i, 1 - fr);
-      addFrame(info, k1, j, out, i, fr);
+// ---------- flow: a periodic 1-D pattern scrolling at v LEDs/s ----------
+function flowTable(m) {
+  const P = m.period, R = 8, N = Math.max(8, Math.round(P * R));
+  const prof = new Float32Array(N * 3);
+  if (m.hue) {
+    for (let k = 0; k < N; k++) hsvInto(prof, k * 3, m.hue[0] + m.hue[1] * 360 * k / N, 1, m.hue[2] ?? 1);
+  } else if (m.grad) {                                          // cyclic colour stops [[u, colour], ...]
+    const st = m.grad.map(([u, c]) => [u, colOf(c)]);
+    for (let k = 0; k < N; k++) {
+      const u = (k + 0.5) / R;
+      let j = st.length - 1; while (j > 0 && st[j][0] > u) j--;
+      const [u0, a] = st[j], [u1r, b] = st[(j + 1) % st.length], u1 = j + 1 < st.length ? u1r : u1r + P;
+      const uu = u < u0 ? u + P : u, w = u1 > u0 ? clamp01((uu - u0) / (u1 - u0)) : 0;
+      for (let c = 0; c < 3; c++) prof[k * 3 + c] = a[c] + (b[c] - a[c]) * w;
     }
+  } else {                                                      // segments [[colour, width], ...]
+    const segs = m.segs.map(([c, w]) => [colOf(c), w]), tot = segs.reduce((s, x) => s + x[1], 0);
+    const soft = m.soft || 0;
+    let k = 0, at = 0;
+    segs.forEach(([c, w], j) => {
+      const end = at + w * P / tot, nx = segs[(j + 1) % segs.length][0];
+      for (; k < N && (k + 0.5) / R < end; k++) {
+        const u = (k + 0.5) / R, d = end - u, f = soft > 0 && d < soft ? 0.5 * (1 - d / soft) : 0;
+        const ds = u - at, pv = segs[(j + segs.length - 1) % segs.length][0], g = soft > 0 && ds < soft ? 0.5 * (1 - ds / soft) : 0;
+        for (let q = 0; q < 3; q++) prof[k * 3 + q] = c[q] * (1 - f - g) + nx[q] * f + pv[q] * g;
+      }
+      at = end;
+    });
   }
+  const I = new Float32Array((N + 1) * 3);                     // running integral, units of LEDs
+  for (let k = 0; k < N; k++) for (let c = 0; c < 3; c++) I[(k + 1) * 3 + c] = I[k * 3 + c] + prof[k * 3 + c] / R;
+  return { P, R, N, I };
+}
+function flowAvg(T, a, b, out, o) {                            // mean of the profile over [a, b]
+  const at = u => {
+    const per = Math.floor(u / T.P), f = (u - per * T.P) * T.R, k = Math.min(T.N - 1, Math.floor(f)), w = f - k;
+    return c => per * T.I[T.N * 3 + c] + T.I[k * 3 + c] + (T.I[(k + 1) * 3 + c] - T.I[k * 3 + c]) * w;
+  };
+  const A = at(a), B = at(b), L = b - a;
+  for (let c = 0; c < 3; c++) out[o + c] = clamp01((B(c) - A(c)) / L);
+}
+function flowModel(m, n) {
+  const T = flowTable(m), sc = n > 1 ? (L73 - 1) / (n - 1) : 1;
+  return (u, out) => {
+    const x0 = m.v * u + (m.phase || 0);
+    for (let i = 0; i < n; i++) { const x = i * sc - x0; flowAvg(T, x - 0.5 * Math.max(1, sc), x + 0.5 * Math.max(1, sc), out, i * 3); }
+  };
+}
+
+// ---------- dot stack: dots run to the far end and pile up ----------
+function stackModel(m, n) {
+  const N = L73, dots = m.dots.map(colOf), v = m.v, gap = m.gap || 0;
+  const start = [0]; for (let k = 0; k < N; k++) start.push(start[k] + (N - 1 - k) / v + gap);
+  const cyc = start[N] + (m.hold ?? 1);
+  const sc = n > 1 ? (N - 1) / (n - 1) : 1, P = i => (m.from === 'LED73' ? N - 1 - i * sc : i * sc);
+  return (u, out) => {
+    out.fill(0);
+    const t = mod(u, cyc);
+    let k = 0; while (k < N && start[k + 1] <= t) k++;          // k dots have landed
+    const pileC = k > 0 ? (m.pile === 'arrival' ? dots[(k - 1) % dots.length] : dots[0]) : null;
+    const x = k < N ? Math.min(N - 1 - k, v * (t - start[k])) : -9, dc = dots[k % dots.length];
+    for (let i = 0; i < n; i++) {
+      const p = P(i), o = i * 3;
+      const pile = pileC ? cover(p, N - 0.5 - k, N + 1) : 0, d = k < N ? cover(p, x - 0.5, x + 0.5) : 0;
+      for (let c = 0; c < 3; c++) out[o + c] = clamp01((pileC ? pileC[c] * pile : 0) + dc[c] * d);
+    }
+  };
+}
+
+// ---------- bouncing dot (optionally over a background) ----------
+function bounceAt(v, u, phase = 0) {
+  const L = L73 - 1, p = mod(v * u + phase, 2 * L);
+  return p < L ? p : 2 * L - p;
+}
+function bounceModel(m, n) {
+  const fg = colOf(m.fg), bg = colOf(m.bg), w = m.width || 1, sc = n > 1 ? (L73 - 1) / (n - 1) : 1;
+  return (u, out) => {
+    const x = bounceAt(m.v, u);
+    for (let i = 0; i < n; i++) { const k = cover(i * sc, x - w / 2, x + w / 2); mixSet(out, i, bg, fg, Math.min(1, k)); }
+  };
+}
+
+// ---------- shimmer: alternate LEDs in two colours swapping ----------
+function shimmerModel(m, n) {
+  const A = colOf(m.a), B = colOf(m.b), mid = [0, 1, 2].map(c => (A[c] + B[c]) / 2);
+  return (u, out, rate) => {
+    const half = m.swapS / Math.max(rate, 1e-6);                // real seconds per swap
+    if (half < 1 / 25) { for (let i = 0; i < n; i++) set(out, i, mid, 0.9 + 0.1 * Math.sin(u * 40 + i)); return; }
+    const q = mod(u / (2 * m.swapS), 1), ph = q < (m.duty ?? 0.5) ? 0 : 1;
+    for (let i = 0; i < n; i++) set(out, i, ((i + ph) & 1) ? B : A);
+  };
+}
+
+// ---------- phases: timeline of whole-bar steps (curtains, wipes, fades, breathe, jumps) ----------
+// step: { d, base, fill?, from?: centre|ends|start|end, a?: [a0,a1], mix?, env?: [k0,k1], dot? }
+// colour tokens: c / p / n = current / previous / next colour of `seq`, or a colour.
+function phasesModel(m, n) {
+  const seq = (m.seq || ['W']).map(colOf), L = seq.length, iters = m.alt ? 2 * L : L;
+  const steps = m.steps, per = steps.reduce((s, x) => s + x.d, 0), cyc = per * iters;
+  const half = (L73 - 1) / 2 + 0.5, sc = n > 1 ? (L73 - 1) / (n - 1) : 1;
+  const tok = (x, j) => {
+    const d = x.endsWith('~'), b = d ? x.slice(0, -1) : x;
+    const c = b === 'c' ? seq[j % L] : b === 'p' ? seq[(j + L - 1) % L] : b === 'n' ? seq[(j + 1) % L] : null;
+    return c ? (d ? dimOf(c) : c) : colOf(x);
+  };
+  const tmp = [0, 0, 0];
+  return (u, out) => {
+    const t = mod(u + (m.t0 || 0), cyc), j = Math.floor(t / per);
+    let r = t - j * per, s = 0; while (s < steps.length - 1 && r >= steps[s].d) { r -= steps[s].d; s++; }
+    const st = steps[s], f = clamp01(r / st.d), flip = m.alt && (j & 1);
+    let base = tok(st.base, j);
+    if (st.mix) { const b = tok(st.mix, j); base = [0, 1, 2].map(c => base[c] + (b[c] - base[c]) * f); }
+    const env = st.env ? st.env[0] + (st.env[1] - st.env[0]) * f : 1;
+    const fc = st.fill ? tok(st.fill, j) : null, a = st.a ? st.a[0] + (st.a[1] - st.a[0]) * f : 1;
+    let from = st.from; if (flip) from = from === 'start' ? 'end' : from === 'end' ? 'start' : from;
+    const dotX = st.dot ? bounceAt(st.dot.v, r) : null, dotC = st.dot ? tok(st.dot.c, j) : null;
+    for (let i = 0; i < n; i++) {
+      const x = i * sc;
+      let k = 0;
+      if (fc) {
+        if (from === 'centre') { const e = a * half; k = cover(x, L73 / 2 - 0.5 - e, L73 / 2 - 0.5 + e); }
+        else if (from === 'ends') { const e = a * half; k = cover(x, -0.5, e - 0.5) + cover(x, L73 - 0.5 - e, L73 - 0.5); }
+        else if (from === 'start') k = cover(x, -0.5, a * L73 - 0.5);
+        else k = cover(x, L73 - 0.5 - a * L73, L73 - 0.5);
+        k = clamp01(k);
+      }
+      for (let c = 0; c < 3; c++) tmp[c] = clamp01((base[c] * (1 - k) + (fc ? fc[c] * k : 0)) * env);
+      if (dotC) { const d = Math.min(1, cover(x, dotX - st.dot.w / 2, dotX + st.dot.w / 2)); for (let c = 0; c < 3; c++) tmp[c] += (dotC[c] - tmp[c]) * d; }
+      set(out, i, tmp);
+    }
+  };
+}
+
+/** Effect-clock seconds of one full cycle (for the demo sequencer). */
+function cycleOf(m) {
+  if (!m) return 10;
+  if (m.type === 'stack') return 73 * 74 / 2 / m.v + 73 * (m.gap || 0) + (m.hold ?? 1);
+  if (m.type === 'phases') return m.steps.reduce((s, x) => s + x.d, 0) * (m.seq?.length || 1) * (m.alt ? 2 : 1);
+  return 0;
+}
+
+function buildEffect(id, n) {
+  const m = DATA.effects?.effects?.[id]?.model;
+  if (!m) return null;
+  switch (m.type) {
+    case 'flow': return flowModel(m, n);
+    case 'stack': return stackModel(m, n);
+    case 'bounce': return bounceModel(m, n);
+    case 'shimmer': return shimmerModel(m, n);
+    case 'phases': return phasesModel(m, n);
+    default: return null;
+  }
+}
+
+/** 255: every effect in turn — 10.2 s each, or one full cycle when that is longer (≤ 90 s). */
+function demoModel(speed, n) {
+  const seq = []; let total = 0;
+  for (let id = 1; id <= 100; id++) {
+    const m = DATA.effects.effects[id]?.model, k = effectClock(m, speed), r = buildEffect(id, n);
+    if (!r) continue;
+    const dur = Math.min(90, Math.max(m.demoS ?? 10.2, cycleOf(m) / k));
+    seq.push({ start: total, dur, r, k }); total += dur;
+  }
+  return (t, out) => {
+    const x = mod(t, total);
+    let lo = 0, hi = seq.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (seq[mid].start <= x) lo = mid; else hi = mid - 1; }
+    const s = seq[lo]; s.r((x - s.start) * s.k, out, s.k);
+  };
 }
 
 /** Built-in effect `id` at speed byte `speed`. Before the data loads: a plain rainbow drift. */
 export function effectModel(id, speed = 50, n = 73) {
-  const rate = effectRate(speed), v = runSpeed(speed);
-  let info = null;
+  const v = runSpeed(speed);
+  let r = null, k = 1;
   return (t, out) => {
-    if (!info && DATA.ready) info = clipInfo(id);
-    if (info) { renderClip(info, t * rate, out, n); return; }
+    if (!r && DATA.ready) {
+      if (id === 255) { r = demoModel(speed, n); k = 1; }
+      else { r = buildEffect(id, n); k = effectClock(DATA.effects?.effects?.[id]?.model, speed); }
+    }
+    if (r) { r(t * k, out, k); return; }
     for (let i = 0; i < n; i++) hsvInto(out, i * 3, (i / n - t * v / n) * 360, 1, 0.6);
   };
 }
@@ -255,7 +363,7 @@ function patternRenderer(m, F, B, n, seed) {
       }
     } else if (type === 'streak') {
       const sp = P.spawnEveryS || 0.93, vel = m.scroll?.ledsPerS || 10, len = P.streakLeds || 6;
-      const k1 = Math.floor(t / sp), k0 = Math.floor((t - (n + len) / vel) / sp);
+      const k1 = Math.floor(t / sp), k0 = Math.max(0, Math.floor((t - (n + len) / vel) / sp));   // stream starts empty
       for (let k = k0; k <= k1; k++) {
         if (mode === 'randomPerStreak' && hash(k * 3.1 + seed) < 0.2) continue;
         const c = mode === 'randomPerStreak' ? pal[Math.floor(hash(k * 7.7 + seed) * pal.length) % pal.length] : pal[0];
@@ -276,7 +384,7 @@ export const micToVolume = level => (level < 0.05 ? 0 : 55 + 45 * Math.pow(level
  */
 export function musicModel({ display = 'strip', pattern = 1, fg = [255, 0, 255], bg = null } = {}, n = 73, level = grooveLevel) {
   const setName = display === 'screen' ? 'screen' : 'strip', max = setName === 'screen' ? 30 : 16;
-  const F = lin3(fg), B = lin3(setName === 'screen' ? (bg ?? fg) : fg);
+  const F = lin3(fg), B = lin3(bg ?? fg);   // light bar: the app sends the colour in both slots; the bar reads BG
   const auto = pattern === 'auto';
   let cur = -1, r = null, lastT = null, t0 = 0;
   return (t, out) => {

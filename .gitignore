@@ -14,3 +14,4 @@ capture/colormodel.json
 .firebase/
 *.local
 capture/sessions/
+capture/analysis/*.npz

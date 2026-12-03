@@ -15,3 +15,4 @@ capture/colormodel.json
 *.local
 capture/sessions/
 capture/analysis/*.npz
+docs/devices/godrej-aer-apk/

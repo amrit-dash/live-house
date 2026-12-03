@@ -124,6 +124,7 @@ export function renderHome(ctx) {
 
   function deviceTile(record) {
     const driver = ctx.driverFor(record);
+    if (driver && driver.constructor.capabilities?.brightness === false) return actionTile(record, driver);
     const canvas = h('canvas.tile-strip', { attrs: { 'aria-hidden': 'true' } });
     const stateEl = h('p.tile-state');
     const chip = h('button.conn-chip', { type: 'button', onclick: () => ctx.connect(record, { interactive: true }) });
@@ -158,6 +159,43 @@ export function renderHome(ctx) {
     tiles.push(t);
     for (const ev of ['state', 'status']) {
       const fn = () => { t.update(); if (ev === 'state') head(); };
+      driver.addEventListener(ev, fn);
+      offs.push(() => driver.removeEventListener(ev, fn));
+    }
+    return tile;
+  }
+
+  /** Devices without a light (air freshener): state line from driver.summary, power + quick spray. */
+  function actionTile(record, driver) {
+    const stateEl = h('p.tile-state');
+    const chip = h('button.conn-chip', { type: 'button', onclick: () => ctx.connect(record, { interactive: true }) });
+    const run = async fn => {
+      if (driver.status !== 'connected' && !(await ctx.connect(record, { interactive: true }))) return;
+      fn().catch(() => {});
+    };
+    const power = powerButton(false, on => run(() => driver.setPower(on)), { label: `${record.name} power`, small: true });
+    const spray = driver.spray
+      ? h('button.btn.btn-small', { type: 'button', onclick: () => run(async () => { await driver.spray(); toast(`${record.name}: sprayed`); }) }, icon('spray', { size: 16 }), 'Spray')
+      : null;
+    const tile = h('article.tile.device-tile',
+      h('a.tile-link', { href: `#/d/${record.id}`, attrs: { 'aria-label': `Open ${record.name}` } },
+        h('h3.tile-name', record.name),
+        stateEl),
+      chip,
+      h('div.tile-controls', power, spray));
+    const update = () => {
+      const info = ctx.connInfo(record);
+      chip.textContent = info.text;
+      chip.dataset.tone = info.tone;
+      chip.hidden = info.tone === 'ok';
+      stateEl.textContent = driver.summary ?? (driver.state?.on ? 'On' : 'Off');
+      power.set(driver.state?.on);
+      tile.dataset.on = String(!!driver.state?.on);
+      tile.dataset.conn = info.tone;
+    };
+    update();
+    for (const ev of ['state', 'status']) {
+      const fn = () => { update(); if (ev === 'state') head(); };
       driver.addEventListener(ev, fn);
       offs.push(() => driver.removeEventListener(ev, fn));
     }

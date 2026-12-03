@@ -5,7 +5,7 @@
 //   #import=...   import sheet (then lands on home)
 
 import { drivers, deviceTypes } from './drivers/registry.js';
-import { store, save, getDevice, addDevice, removeDevice, ledBarRecord, readShareFromHash, mergeImport, DEFAULT_ROOM } from './core/store.js';
+import { store, save, getDevice, addDevice, removeDevice, ledBarRecord, newId, readShareFromHash, mergeImport, DEFAULT_ROOM } from './core/store.js';
 import { h, clear, sheet, toast, icon } from './ui/components.js';
 import { renderHome, renderSettings } from './ui/home.js';
 
@@ -103,6 +103,23 @@ function addDeviceFlow() {
 }
 
 const pairers = { 'zengge-bar': () => addLedBar() };
+for (const type of Object.keys(drivers)) pairers[type] ||= () => addBleDevice(type);
+
+/** Any other Bluetooth device type: pair from the user gesture, then save + connect. */
+async function addBleDevice(type) {
+  const { Driver, defaults = {} } = drivers[type];
+  if (!Driver.supported) { toast(NO_BT_TEXT, { kind: 'err', ms: 6000 }); return null; }
+  let ble;
+  try { ble = await Driver.pair(); }
+  catch (err) { if (!isCancel(err)) toast(`Pairing failed: ${err?.message || err}`, { kind: 'err' }); return null; }
+  const record = addDevice({
+    id: newId(), type, name: defaults.name || Driver.label, room: DEFAULT_ROOM,
+    settings: { idleDisconnectMin: 0 }, ble: { deviceId: ble.deviceId, name: ble.name, hint: ble.hint },
+  });
+  changed();
+  await connect(record, { interactive: false });
+  return record;
+}
 
 /** LED bar: pair from the user gesture, then save + connect. */
 async function addLedBar() {
